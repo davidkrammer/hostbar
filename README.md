@@ -35,7 +35,7 @@ Hidden files such as `.env` and `.git` are never served by the built-in server.
 
 ## iPhone app
 
-`Remote/` is a small iPhone app (iOS 26+) that controls Hostbar on your Mac: every project with its icon and status, an on/off switch, Always or On a schedule, a schedule editor, restart, the log, and Open in Safari for servers.
+`Remote/` is a small iPhone app (iOS 26+) that controls Hostbar on your Mac: every project with its icon and status, an on/off switch, Always or On a schedule, a schedule editor, restart, the log, and Open in Safari for servers. Tap + to add a project folder or a Mac app by browsing the Mac.
 
 1. On the Mac: **Hostbar › Settings › iPhone**, switch on **Allow the iPhone app to connect**.
 2. On the iPhone: open Hostbar and scan the code (or paste the pairing link).
@@ -63,7 +63,7 @@ Or for any client that reads JSON config:
 {"mcpServers":{"hostbar":{"type":"http","url":"http://127.0.0.1:7777/mcp","headers":{"Authorization":"Bearer <token>"}}}}
 ```
 
-Tools: `list_projects`, `add_project` (folder or `.app`), `start`, `stop`, `restart`, `set_mode`, `set_schedule`, `update_project` (name, port, kind, command, proxies, single-page-app fallback), `remove_project`, `get_logs`, `check_port`.
+Tools: `list_projects`, `add_project` (folder or `.app`), `start`, `stop`, `restart`, `set_mode`, `set_schedule`, `update_project` (name, port, kind, command, schedule use, proxies, single-page-app fallback), `remove_project`, `get_logs`, `browse`, `check_port`.
 
 Then just ask: *"Serve ~/Projects/landing on port 3000 and keep it running on weekdays from 8 to 6."*
 

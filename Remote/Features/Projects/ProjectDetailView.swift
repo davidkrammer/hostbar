@@ -4,6 +4,8 @@ struct ProjectDetailView: View {
     let projectID: String
     @Environment(RemoteStore.self) private var store
     @State private var logs = ""
+    @State private var confirmRemove = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         if let project = store.project(projectID) {
@@ -20,16 +22,6 @@ struct ProjectDetailView: View {
                         }
                     } footer: {
                         Text(url.absoluteString).font(.footnote.monospaced())
-                    }
-                }
-
-                if project.isOn {
-                    Section {
-                        Button {
-                            Task { await store.restart(project) }
-                        } label: {
-                            Label(project.isApp ? "Quit and Reopen" : "Restart", systemImage: "arrow.clockwise")
-                        }
                     }
                 }
 
@@ -64,13 +56,12 @@ struct ProjectDetailView: View {
                 } header: {
                     Text("When it's on")
                 } footer: {
-                    Text(project.prefersSchedule
-                         ? "Runs only inside these times while the switch is on."
-                         : (project.isApp ? "Opens the app, and opens it again if it quits." : "Runs whenever the switch is on, and starts again after a crash."))
+                    if project.prefersSchedule {
+                        Text("Runs only inside these times while the switch is on.")
+                    }
                 }
 
                 Section("Details") {
-                    LabeledContent("Type", value: project.kindTitle)
                     if project.hasPort {
                         LabeledContent("Port", value: String(project.port))
                     }
@@ -102,6 +93,31 @@ struct ProjectDetailView: View {
             .softScrollEdges()
             .navigationTitle(project.name)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu("More", systemImage: "ellipsis") {
+                        if project.isOn {
+                            Button(project.isApp ? "Quit and Reopen" : "Restart", systemImage: "arrow.clockwise") {
+                                Task { await store.restart(project) }
+                            }
+                        }
+                        Button(role: .destructive) { confirmRemove = true } label: {
+                            DestructiveLabel(title: "Remove from Hostbar")
+                        }
+                    }
+                }
+            }
+            .alert("Remove \(project.name)?", isPresented: $confirmRemove) {
+                Button("Cancel", role: .cancel) {}
+                Button("Remove", role: .destructive) {
+                    Task {
+                        await store.removeProject(project)
+                        dismiss()
+                    }
+                }
+            } message: {
+                Text(project.isApp ? "Hostbar on your Mac stops managing it. The app stays installed." : "Its server stops. The folder stays on the Mac.")
+            }
             .task(id: projectID) {
                 while !Task.isCancelled {
                     if let current = store.project(projectID), let text = await store.logs(current) {

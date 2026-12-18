@@ -11,6 +11,7 @@ struct ProjectDetailView: View {
     @State private var commandText = ""
     @State private var confirmRemove = false
     @State private var showQR = false
+    @State private var showLog = false
 
     var body: some View {
         if let project = model.project(projectID) {
@@ -18,31 +19,39 @@ struct ProjectDetailView: View {
             Form {
                 header(project, runtime)
                 whenSection(project)
-                settingsSection(project)
-                Section {
-                    LogsView(lines: runtime.logs)
-                        .frame(height: 170)
-                } header: {
-                    HStack {
-                        Text("Log")
-                        Spacer()
-                        Button("Clear") { model.clearLogs(projectID) }
-                            .buttonStyle(.borderless)
-                            .font(.caption)
-                    }
+                if project.kind != .app {
+                    settingsSection(project)
                 }
                 Section {
-                    Button(role: .destructive) { confirmRemove = true } label: {
-                        DestructiveLabel(title: "Remove from Hostbar")
+                    DisclosureGroup(isExpanded: $showLog) {
+                        LogsView(lines: runtime.logs)
+                            .frame(height: 170)
+                        Button("Clear Log") { model.clearLogs(projectID) }
+                            .buttonStyle(.borderless)
+                            .font(.caption)
+                    } label: {
+                        HStack {
+                            Text("Log")
+                            if !showLog, let last = runtime.logs.last {
+                                Text(last)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                        }
                     }
-                    .buttonStyle(.borderless)
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle(project.name)
+            .toolbar(removing: .title)
             .onAppear {
                 portText = project.port > 0 ? String(project.port) : ""
                 commandText = project.command
+                if case .failed = runtime.state { showLog = true }
+            }
+            .onChange(of: isFailed(runtime)) { _, failed in
+                if failed { showLog = true }
             }
             .alert("Remove \(project.name)?", isPresented: $confirmRemove) {
                 Button("Cancel", role: .cancel) {}
@@ -56,17 +65,18 @@ struct ProjectDetailView: View {
 
     // MARK: Header
 
+    /// One row: icon, name and status, the main action, the ⋯ menu and the switch.
     private func header(_ project: Project, _ runtime: ProjectRuntime) -> some View {
         Section {
             HStack(spacing: 14) {
-                ProjectIconView(project: project, size: 56)
+                ProjectIconView(project: project, size: 52)
                     .contextMenu { iconMenu(project) }
                     .dropDestination(for: URL.self) { urls, _ in
                         guard let url = urls.first else { return false }
                         model.setCustomIcon(projectID, from: url)
                         return true
                     }
-                    .help("Drop an image here, or right-click to change the icon")
+                    .help("Drop an image here to change the icon")
                 VStack(alignment: .leading, spacing: 3) {
                     TextField("Name", text: Binding(get: { project.name }, set: { var p = project; p.name = $0; model.update(p) }))
                         .textFieldStyle(.plain)
@@ -82,44 +92,54 @@ struct ProjectDetailView: View {
                     .font(.callout)
                 }
                 Spacer()
+                if runtime.state == .running {
+                    if project.kind == .app {
+                        Button("Show") { Self.activate(project) }
+                    } else if project.hasPort {
+                        Button("Open") {
+                            if let u = URL(string: "http://localhost:\(project.port)") { NSWorkspace.shared.open(u) }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button("Phone", systemImage: "qrcode") { showQR = true }
+                            .labelStyle(.iconOnly)
+                            .help("Open on your phone")
+                            .popover(isPresented: $showQR) { QRPopover(project: project) }
+                    }
+                }
+                Menu {
+                    moreMenu(project)
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("More")
                 Toggle("On", isOn: Binding(get: { project.isOn }, set: { model.setOn(projectID, $0) }))
                     .toggleStyle(.switch)
                     .controlSize(.large)
                     .labelsHidden()
             }
             .padding(.vertical, 4)
+        }
+    }
 
-            if project.kind == .app, runtime.state == .running {
-                HStack {
-                    Button("Show App", systemImage: "macwindow") { Self.activate(project) }
-                    if project.isOn {
-                        Button("Restart", systemImage: "arrow.clockwise") { model.restart(projectID) }
-                    }
-                    Spacer()
-                }
-            } else if project.hasPort, runtime.state == .running {
-                let url = model.phoneURL(for: project)
-                HStack(spacing: 8) {
-                    Button("Open", systemImage: "safari") {
-                        if let u = URL(string: "http://localhost:\(project.port)") { NSWorkspace.shared.open(u) }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    Button("Phone", systemImage: "qrcode") { showQR = true }
-                        .popover(isPresented: $showQR) { QRPopover(project: project) }
-                    Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(url) }
-                        .help("Copy \(url)")
-                    Button("Restart", systemImage: "arrow.clockwise") { model.restart(projectID) }
-                        .labelStyle(.iconOnly)
-                        .help("Restart")
-                    Spacer()
-                    Text(url).font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(1)
-                }
-            } else if project.isOn, project.kind == .command {
-                HStack {
-                    Button("Restart", systemImage: "arrow.clockwise") { model.restart(projectID) }
-                    Spacer()
-                }
-            }
+    @ViewBuilder
+    private func moreMenu(_ project: Project) -> some View {
+        if project.isOn {
+            Button(project.kind == .app ? "Quit and Reopen" : "Restart", systemImage: "arrow.clockwise") { model.restart(projectID) }
+        }
+        Button("Show in Finder", systemImage: "folder") {
+            NSWorkspace.shared.activateFileViewerSelecting([project.folderURL])
+        }
+        if project.hasPort {
+            Button("Copy Link", systemImage: "link") { copyToPasteboard(model.phoneURL(for: project)) }
+        }
+        Divider()
+        iconMenu(project)
+        Divider()
+        Button(role: .destructive) { confirmRemove = true } label: {
+            DestructiveLabel(title: "Remove from Hostbar…")
         }
     }
 
@@ -130,14 +150,14 @@ struct ProjectDetailView: View {
 
     @ViewBuilder
     private func iconMenu(_ project: Project) -> some View {
-        Button("Choose Icon…") {
+        Button("Choose Icon…", systemImage: "photo") {
             let panel = NSOpenPanel()
             panel.allowedContentTypes = [.image]
             panel.prompt = "Use as Icon"
             if panel.runModal() == .OK, let url = panel.url { model.setCustomIcon(projectID, from: url) }
         }
         if project.customIcon != nil {
-            Button("Use Automatic Icon") { model.setCustomIcon(projectID, from: nil) }
+            Button("Use Automatic Icon", systemImage: "arrow.uturn.backward") { model.setCustomIcon(projectID, from: nil) }
         }
     }
 
@@ -145,9 +165,10 @@ struct ProjectDetailView: View {
         switch runtime.state {
         case .running:
             if project.kind == .app && !project.isOn { return "Running (opened by hand)" }
-            let since = runtime.startedAt.map { " since " + $0.formatted(date: .omitted, time: .shortened) } ?? ""
-            return "Running" + since
-        case .stopped: return project.isOn ? "Starting…" : "Off"
+            var text = "Running"
+            if project.hasPort { text += " on port " + String(project.port) }
+            return text
+        case .stopped: return project.isOn ? "Starting…" : (project.hasPort ? "Off · port " + String(project.port) : "Off")
         default: return runtime.state.title
         }
     }
@@ -181,18 +202,45 @@ struct ProjectDetailView: View {
         } header: {
             Text("When it's on")
         } footer: {
-            Text(project.prefersSchedule
-                 ? "Runs only inside these times while the switch is on. A window that ends before it starts runs past midnight."
-                 : (project.kind == .app ? "Opens the app, and opens it again if it quits."
-                                         : "Runs whenever the switch is on, and starts again after a crash or a restart."))
+            if project.prefersSchedule {
+                Text("Runs only inside these times while the switch is on. A window that ends before it starts runs past midnight.")
+            }
         }
     }
 
     // MARK: Settings
 
     private func settingsSection(_ project: Project) -> some View {
-        Section("Settings") {
-            if project.kind != .app {
+        Section {
+            if project.kind == .command {
+                LabeledContent("Command") {
+                    HStack {
+                        TextField("Command", text: $commandText, prompt: Text("npm run dev"))
+                            .labelsHidden()
+                            .font(.body.monospaced())
+                            .onSubmit { applyCommand(project) }
+                        if commandText != project.command {
+                            Button("Apply") { applyCommand(project) }
+                        }
+                    }
+                }
+            }
+            LabeledContent("Port") {
+                HStack {
+                    TextField("Port", text: $portText, prompt: Text(project.kind == .command ? "none" : "8080"))
+                        .labelsHidden()
+                        .frame(width: 80)
+                        .multilineTextAlignment(.trailing)
+                        .onSubmit { applyPort(project) }
+                    if portText != (project.port > 0 ? String(project.port) : "") {
+                        Button("Apply") { applyPort(project) }
+                    }
+                }
+            }
+            if let portError {
+                Text(portError).foregroundStyle(.red).font(.callout)
+            }
+            DisclosureGroup("More") {
                 Picker("Type", selection: Binding(
                     get: { project.kind },
                     set: { kind in
@@ -210,54 +258,14 @@ struct ProjectDetailView: View {
                     Text("Website (Hostbar serves the folder)").tag(ServerKind.site)
                     Text("Command (server, script, bot…)").tag(ServerKind.command)
                 }
-            }
-            LabeledContent(project.kind == .app ? "App" : "Folder") {
-                HStack {
-                    Text(project.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
-                    Button("Show in Finder", systemImage: "folder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([project.folderURL])
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
+                LabeledContent("Folder") {
+                    Text(project.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).textSelection(.enabled)
                 }
-            }
-            if project.kind == .command {
-                LabeledContent("Command") {
-                    HStack {
-                        TextField("Command", text: $commandText, prompt: Text("npm run dev"))
-                            .labelsHidden()
-                            .font(.body.monospaced())
-                            .onSubmit { applyCommand(project) }
-                        if commandText != project.command {
-                            Button("Apply") { applyCommand(project) }
-                        }
-                    }
-                }
-            }
-            if project.kind != .app {
-                LabeledContent("Port") {
-                    HStack {
-                        TextField("Port", text: $portText, prompt: Text(project.kind == .command ? "none" : "8080"))
-                            .labelsHidden()
-                            .frame(width: 80)
-                            .multilineTextAlignment(.trailing)
-                            .onSubmit { applyPort(project) }
-                        if portText != (project.port > 0 ? String(project.port) : "") {
-                            Button("Apply") { applyPort(project) }
-                        }
-                    }
-                }
-                if let portError {
-                    Text(portError).foregroundStyle(.red).font(.callout)
-                } else if project.kind == .command {
-                    Text(project.hasPort
-                         ? "Runs in the folder with your Terminal's PATH. PORT=\(String(project.port)) and HOST=0.0.0.0 are set; $PORT works in the command."
-                         : "Runs in the folder with your Terminal's PATH. Leave the port empty for scripts, bots and workers.")
+                if project.kind == .command {
+                    Text("Runs in the folder with your Terminal's PATH. PORT and HOST=0.0.0.0 are set when there is a port, and $PORT works in the command. Leave the port empty for scripts, bots and workers.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-            }
-            if project.kind == .site {
-                DisclosureGroup("Advanced") {
+                if project.kind == .site {
                     Toggle("Single-page app (serve index.html for unknown paths)", isOn: Binding(
                         get: { project.spaFallback },
                         set: { var p = project; p.spaFallback = $0; model.update(p) }
@@ -314,6 +322,7 @@ private struct QRPopover: View {
             QRCodeView(text: url).frame(width: 180, height: 180)
             Text("Scan with your phone").font(.callout.weight(.medium))
             Text(url).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+            Button("Copy Link", systemImage: "doc.on.doc") { copyToPasteboard(url) }
             let all = model.urls(for: project).filter { $0 != url && !$0.contains("localhost") }
             if !all.isEmpty {
                 Divider()

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Control endpoint for agents, the `hostbar` CLI and the iPhone app.
@@ -5,6 +6,7 @@ import Foundation
 ///   GET  /health          → {"ok":true} (no token)
 ///   POST /mcp             → MCP (streamable HTTP, JSON responses)
 ///   GET  /icon/<id>.png   → the project's icon
+///   GET  /path-icon.png?path=<path> → Finder icon of any file or app (for the iPhone's Add screen)
 /// Everything except /health needs `Authorization: Bearer <token>`.
 nonisolated enum ControlAPI {
     static func handle(_ request: HTTPRequest, token: String) async -> HTTPResponse {
@@ -20,6 +22,13 @@ nonisolated enum ControlAPI {
             }
             guard let png else { return .text(404, "No icon") }
             return HTTPResponse(status: 200, headers: [("Content-Type", "image/png"), ("Cache-Control", "max-age=60")], body: png)
+        case ("GET", "/path-icon.png"):
+            guard authorized(request, token: token) else { return unauthorized }
+            let path = URLComponents(string: "x:/?" + (request.query ?? ""))?.queryItems?.first { $0.name == "path" }?.value ?? ""
+            guard path.hasPrefix("/"), FileManager.default.fileExists(atPath: path) else { return .text(404, "No such file") }
+            let png = await MainActor.run { ProjectIcons.pngData(NSWorkspace.shared.icon(forFile: path), size: 96) }
+            guard let png else { return .text(404, "No icon") }
+            return HTTPResponse(status: 200, headers: [("Content-Type", "image/png"), ("Cache-Control", "max-age=300")], body: png)
         case (_, "/mcp"):
             guard authorized(request, token: token) else { return unauthorized }
             guard request.method == "POST" else {

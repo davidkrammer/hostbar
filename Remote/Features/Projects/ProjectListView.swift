@@ -4,13 +4,18 @@ struct ProjectListView: View {
     @Environment(RemoteStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @State private var showMacs = false
+    @State private var showAdd = false
+    @State private var navPath: [String] = []
 
     var body: some View {
         @Bindable var store = store
-        NavigationStack {
+        NavigationStack(path: $navPath) {
             List {
-                Section {
-                    ConnectionRow()
+                // Only shown while connecting or when the Mac can't be reached.
+                if store.connection != .connected {
+                    Section {
+                        ConnectionRow()
+                    }
                 }
                 if !store.projects.isEmpty {
                     Section {
@@ -28,7 +33,7 @@ struct ProjectListView: View {
                     ContentUnavailableView(
                         "Nothing here yet",
                         systemImage: "tray",
-                        description: Text("Add folders or apps in Hostbar on your Mac.")
+                        description: Text("Tap + to add a project folder or a Mac app.")
                     )
                 }
             }
@@ -37,8 +42,12 @@ struct ProjectListView: View {
                 ProjectDetailView(projectID: id)
             }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button("Macs", systemImage: "desktopcomputer") { showMacs = true }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Add", systemImage: "plus") { showAdd = true }
+                        .disabled(store.connection != .connected)
                 }
             }
             .refreshable {
@@ -47,6 +56,11 @@ struct ProjectListView: View {
             }
             .sheet(isPresented: $showMacs) {
                 MacsView()
+            }
+            .sheet(isPresented: $showAdd) {
+                AddProjectView { project in
+                    navPath = [project.id]
+                }
             }
         }
         .softScrollEdges()
@@ -78,16 +92,7 @@ private struct ConnectionRow: View {
                     .foregroundStyle(.secondary)
             }
         case .connected:
-            HStack(spacing: 10) {
-                Image(systemName: store.connectedVia == "Tailscale" ? "network.badge.shield.half.filled" : "wifi")
-                    .foregroundStyle(.green)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Connected via \(store.connectedVia ?? "network")")
-                    Text("\(running) of \(store.projects.count) running")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
+            EmptyView()
         case .offline(let message):
             VStack(alignment: .leading, spacing: 8) {
                 Label("Can't reach \(store.current?.name ?? "your Mac")", systemImage: "wifi.exclamationmark")
@@ -102,8 +107,6 @@ private struct ConnectionRow: View {
             .padding(.vertical, 4)
         }
     }
-
-    private var running: Int { store.projects.filter { $0.state == "running" }.count }
 }
 
 private struct ProjectRow: View {

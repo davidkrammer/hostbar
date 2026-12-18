@@ -6,6 +6,7 @@ struct ProjectsView: View {
     @Environment(AppModel.self) private var model
     @State private var isTargeted = false
     @State private var errorMessage: String?
+    @State private var removing: Project?
 
     var body: some View {
         @Bindable var model = model
@@ -14,6 +15,15 @@ struct ProjectsView: View {
                 ForEach(model.projects) { project in
                     ProjectRow(project: project, runtime: model.runtime[project.id] ?? ProjectRuntime())
                         .tag(project.id)
+                        .contextMenu {
+                            Button("Show in Finder", systemImage: "folder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([project.folderURL])
+                            }
+                            Divider()
+                            Button(role: .destructive) { removing = project } label: {
+                                DestructiveLabel(title: "Remove from Hostbar…")
+                            }
+                        }
                 }
             }
             .overlay {
@@ -68,6 +78,16 @@ struct ProjectsView: View {
                     .padding(8)
                     .allowsHitTesting(false)
             }
+        }
+        .alert("Remove \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
+            Button("Cancel", role: .cancel) {}
+            Button("Remove", role: .destructive) {
+                if let p = removing { model.remove(p.id) }
+                removing = nil
+            }
+        } message: {
+            Text(removing?.kind == .app ? "Hostbar stops managing it. The app stays installed and keeps running."
+                                        : "Its server stops. The folder stays on disk.")
         }
         .alert("Couldn't add it", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("OK", role: .cancel) {}

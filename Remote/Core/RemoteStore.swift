@@ -18,6 +18,7 @@ final class RemoteStore {
     private(set) var connection: Connection = .idle
     private(set) var client: HostbarClient?
     private(set) var icons: [String: UIImage] = [:]
+    private(set) var pathIcons: [String: UIImage] = [:]
     var errorMessage: String?
 
     private var refreshing = false
@@ -189,6 +190,16 @@ final class RemoteStore {
         await refresh()
     }
 
+    func removeProject(_ project: RemoteProject) async {
+        guard let client else { errorMessage = "Not connected to your Mac."; return }
+        do {
+            _ = try await client.text("remove_project", ["project": project.id])
+            projects.removeAll { $0.id == project.id }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func restart(_ project: RemoteProject) async {
         await apply("restart", ["project": project.id])
     }
@@ -218,6 +229,30 @@ final class RemoteStore {
         guard icons[project.id] == nil, let client else { return }
         if let data = try? await client.icon(for: project.id), let image = UIImage(data: data) {
             icons[project.id] = image
+        }
+    }
+
+    // MARK: Adding
+
+    func browse(_ path: String?) async throws -> BrowseResult {
+        guard let client else { throw HostbarClient.ClientError.server("Not connected to your Mac.") }
+        var args: [String: any Sendable] = [:]
+        if let path { args["path"] = path }
+        return try await client.decode(BrowseResult.self, "browse", args)
+    }
+
+    /// Adds a folder or app on the Mac (switched off) and returns it.
+    func add(path: String) async throws -> RemoteProject {
+        guard let client else { throw HostbarClient.ClientError.server("Not connected to your Mac.") }
+        let project = try await client.decode(RemoteProject.self, "add_project", ["path": path])
+        if !projects.contains(where: { $0.id == project.id }) { projects.append(project) }
+        return project
+    }
+
+    func loadPathIcon(_ path: String) async {
+        guard pathIcons[path] == nil, let client else { return }
+        if let data = try? await client.pathIcon(path), let image = UIImage(data: data) {
+            pathIcons[path] = image
         }
     }
 

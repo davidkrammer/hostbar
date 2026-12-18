@@ -59,6 +59,9 @@ enum AgentTools {
         tool("get_logs", "Recent log lines (requests, errors, command output).", [
             "project": projectArg, "lines": ["type": "integer", "description": "Default 50"],
         ], required: ["project"]),
+        tool("browse", "List the folders and Mac apps inside a folder, to find something to add. Without a path: suggested places (home folders and Applications).", [
+            "path": ["type": "string", "description": "Absolute path or ~/…"],
+        ]),
         tool("check_port", "Whether a port is free on this Mac.", ["port": ["type": "integer"]], required: ["port"]),
     ]
 
@@ -162,6 +165,9 @@ enum AgentTools {
             let lines = max(1, int(args["lines"]) ?? 50)
             return (model.runtime[p.id]?.logs.suffix(lines) ?? []).joined(separator: "\n")
 
+        case "browse":
+            return browse(args["path"] as? String)
+
         case "check_port":
             guard let port = int(args["port"]) else { throw HostbarError.invalid("port is required") }
             let owner = model.projects.first { $0.port == port }?.name
@@ -170,6 +176,61 @@ enum AgentTools {
         default:
             throw HostbarError.invalid("Unknown tool \(name)")
         }
+    }
+
+    /// Folder listing for picking something to add (used by the iPhone app).
+    static func browse(_ raw: String?) -> [String: Any] {
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser.path
+        let added = Set(AppModel.shared.projects.map(\.path))
+        guard let raw, !raw.isEmpty else {
+            let skip: Set = ["Library", "Movies", "Music", "Pictures", "Public", "Applications"]
+            let names = ((try? fm.contentsOfDirectory(atPath: home)) ?? [])
+                .filter { !$0.hasPrefix(".") && !skip.contains($0) && isDir(home + "/" + $0) }
+                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            var places: [[String: Any]] = [["name": "Applications", "path": "/Applications"], ["name": "Home", "path": home]]
+            places += names.map { ["name": $0, "path": home + "/" + $0] }
+            return ["places": places]
+        }
+        let path = URL(fileURLWithPath: (raw as NSString).expandingTildeInPath).standardizedFileURL.path
+        let url = URL(fileURLWithPath: path)
+        var entries: [[String: Any]] = []
+        let items = ((try? fm.contentsOfDirectory(atPath: path)) ?? [])
+            .filter { !$0.hasPrefix(".") && $0 != "node_modules" }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        for name in items.prefix(400) {
+            let full = path + "/" + name
+            guard isDir(full), full != Bundle.main.bundlePath else { continue }
+            let isApp = name.hasSuffix(".app")
+            entries.append([
+                "name": isApp ? String(name.dropLast(4)) : name,
+                "path": full,
+                "type": isApp ? "app" : "folder",
+                "added": added.contains(full),
+            ])
+        }
+        // Apps first in /Applications-like folders, otherwise folders first.
+        entries.sort { a, b in
+            let ta = a["type"] as? String ?? "", tb = b["type"] as? String ?? ""
+            if ta != tb { return ta == "app" }
+            return (a["name"] as? String ?? "").localizedStandardCompare(b["name"] as? String ?? "") == .orderedAscending
+        }
+        let detected = ProjectDetection.detect(folder: url)
+        let summary = detected.kind == .site ? "Website" : detected.command
+        var info: [String: Any] = [
+            "path": path,
+            "name": path == home ? "Home" : url.lastPathComponent,
+            "added": added.contains(path),
+            "detected": summary,
+            "entries": entries,
+        ]
+        if path != "/" { info["parent"] = url.deletingLastPathComponent().path }
+        return info
+    }
+
+    private static func isDir(_ path: String) -> Bool {
+        var dir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &dir) && dir.boolValue
     }
 
     private static func project(_ args: [String: Any]) throws -> Project {

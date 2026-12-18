@@ -68,6 +68,31 @@ nonisolated struct ProjectList: Decodable, Sendable {
     var projects: [RemoteProject]
 }
 
+/// Reply of the Mac's `browse` tool: suggested places, or one folder's contents.
+nonisolated struct BrowseResult: Decodable, Sendable {
+    struct Place: Decodable, Hashable, Sendable {
+        var name: String
+        var path: String
+    }
+
+    struct Entry: Decodable, Hashable, Sendable, Identifiable {
+        var name: String
+        var path: String
+        var type: String
+        var added: Bool
+        var id: String { path }
+        var isApp: Bool { type == "app" }
+    }
+
+    var places: [Place]?
+    var path: String?
+    var name: String?
+    var parent: String?
+    var added: Bool?
+    var detected: String?
+    var entries: [Entry]?
+}
+
 /// Talks to Hostbar's control endpoint on one address (MCP `tools/call` over HTTP).
 nonisolated struct HostbarClient: Sendable {
     let host: String
@@ -142,6 +167,16 @@ nonisolated struct HostbarClient: Sendable {
     func decode<T: Decodable>(_ type: T.Type, _ tool: String, _ arguments: [String: any Sendable] = [:], timeout: TimeInterval = 8) async throws -> T {
         let text = try await text(tool, arguments, timeout: timeout)
         return try JSONDecoder().decode(T.self, from: Data(text.utf8))
+    }
+
+    func pathIcon(_ path: String) async throws -> Data {
+        var c = URLComponents(url: baseURL.appending(path: "path-icon.png"), resolvingAgainstBaseURL: false)!
+        c.queryItems = [URLQueryItem(name: "path", value: path)]
+        var request = URLRequest(url: c.url!, timeoutInterval: 8)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await Self.session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ClientError.badReply }
+        return data
     }
 
     func icon(for projectID: String) async throws -> Data {
