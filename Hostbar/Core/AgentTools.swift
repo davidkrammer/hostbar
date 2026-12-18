@@ -13,18 +13,18 @@ enum AgentTools {
     }
 
     static let definitions: [[String: Any]] = [
-        tool("list_projects", "List all projects with folder path, port, mode, live state, URLs (localhost, LAN, .local), schedule and proxy routes."),
-        tool("add_project", "Add a folder as a project. Detected automatically: package.json with a dev/start script → kind 'command' (npm/pnpm/yarn/bun, PORT set), server.py/app.py → python3, otherwise kind 'site' (Hostbar serves the files and proxy routes itself).", [
-            "path": ["type": "string", "description": "Absolute folder path (~ allowed)"],
+        tool("list_projects", "List all projects with kind (site/command/app), path, port (0 = none), mode, live state, URLs (localhost, LAN, .local, Tailscale), schedule and proxy routes."),
+        tool("add_project", "Add a folder or a Mac app (.app path). Folders are detected: package.json dev/start script → command (npm/pnpm/yarn/bun with PORT), server.py/app.py → python3, otherwise a website Hostbar serves itself. Any other command (bot, worker, script) works too: pass kind 'command' and the command; set port 0 if it isn't a web server.", [
+            "path": ["type": "string", "description": "Absolute folder or .app path (~ allowed)"],
             "name": ["type": "string"],
-            "port": ["type": "integer", "description": "Default: next free port from 8080"],
-            "kind": ["type": "string", "enum": ["site", "command"]],
-            "command": ["type": "string", "description": "For kind 'command'; gets PORT and HOST env vars"],
+            "port": ["type": "integer", "description": "Default: next free port from 8080 for web servers; 0 = none"],
+            "kind": ["type": "string", "enum": ["site", "command", "app"]],
+            "command": ["type": "string", "description": "For kind 'command'; runs in the folder with your shell's PATH, gets PORT/HOST when it has a port"],
             "mode": ["type": "string", "enum": ["off", "on", "schedule"], "description": "Default off"],
         ], required: ["path"]),
-        tool("start", "Turn a project on (mode 'on'): it runs now and after restarts.", ["project": projectArg], required: ["project"]),
-        tool("stop", "Turn a project off (mode 'off').", ["project": projectArg], required: ["project"]),
-        tool("restart", "Restart a project's server (e.g. after changing a 'command' project's code).", ["project": projectArg], required: ["project"]),
+        tool("start", "Switch a project on: it runs now (or inside its schedule if it uses one) and again after restarts. Mac apps are opened and kept running.", ["project": projectArg], required: ["project"]),
+        tool("stop", "Switch a project off: stops its server or command, quits its Mac app.", ["project": projectArg], required: ["project"]),
+        tool("restart", "Restart a project (e.g. after changing a command project's code).", ["project": projectArg], required: ["project"]),
         tool("set_mode", "Set mode: off, on, or schedule (runs only inside its weekly windows).", [
             "project": projectArg, "mode": ["type": "string", "enum": ["off", "on", "schedule"]],
         ], required: ["project", "mode"]),
@@ -54,12 +54,11 @@ enum AgentTools {
                 "required": ["prefix", "target"],
             ]],
         ], required: ["project"]),
-        tool("remove_project", "Remove a project from Hostbar (the folder itself is not touched).", ["project": projectArg], required: ["project"]),
+        tool("remove_project", "Remove a project from Hostbar. The folder is not touched; a Mac app keeps running.", ["project": projectArg], required: ["project"]),
         tool("get_logs", "Recent log lines (requests, errors, command output).", [
             "project": projectArg, "lines": ["type": "integer", "description": "Default 50"],
         ], required: ["project"]),
         tool("check_port", "Whether a port is free on this Mac.", ["port": ["type": "integer"]], required: ["port"]),
-        tool("list_allowed_folders", "Folders the user allowed; projects can be added anywhere inside them."),
     ]
 
     static func call(_ name: String, _ args: [String: Any]) throws -> Any {
@@ -70,9 +69,9 @@ enum AgentTools {
 
         case "add_project":
             guard let raw = args["path"] as? String else { throw HostbarError.invalid("path is required") }
-            let url = URL(fileURLWithPath: (raw as NSString).expandingTildeInPath, isDirectory: true)
+            let url = URL(fileURLWithPath: (raw as NSString).expandingTildeInPath)
             let p = try model.addProject(
-                folder: url, userGranted: false,
+                at: url,
                 name: args["name"] as? String,
                 port: int(args["port"]),
                 kind: (args["kind"] as? String).flatMap(ServerKind.init(rawValue:)),
@@ -83,7 +82,7 @@ enum AgentTools {
 
         case "start", "stop":
             let p = try project(args)
-            model.setMode(p.id, name == "start" ? .on : .off)
+            model.setOn(p.id, name == "start")
             return describe(model.project(p.id)!)
 
         case "restart":
@@ -122,12 +121,12 @@ enum AgentTools {
             var p = try project(args)
             if let name = args["name"] as? String, !name.isEmpty { p.name = name }
             if let port = int(args["port"]), port != p.port {
-                try model.validatePort(port, for: p.id)
+                if port != 0 || p.kind == .site { try model.validatePort(port, for: p.id) }
                 p.port = port
             }
-            if let kind = (args["kind"] as? String).flatMap(ServerKind.init(rawValue:)) {
-                if kind == .command && isSandboxed { throw HostbarError.invalid(AppModel.commandUnavailable) }
+            if let kind = (args["kind"] as? String).flatMap(ServerKind.init(rawValue:)), kind != .app, p.kind != .app {
                 p.kind = kind
+                if kind == .site && p.port == 0 { p.port = model.nextFreePort() }
             }
             if let command = args["command"] as? String { p.command = command }
             if let spa = args["spa_fallback"] as? Bool { p.spaFallback = spa }
@@ -155,9 +154,6 @@ enum AgentTools {
             guard let port = int(args["port"]) else { throw HostbarError.invalid("port is required") }
             let owner = model.projects.first { $0.port == port }?.name
             return ["port": port, "free": NetworkInfo.isPortFree(port) && owner == nil, "used_by_project": owner.map { $0 as Any } ?? NSNull()]
-
-        case "list_allowed_folders":
-            return ["folders": model.folders.map(\.path)]
 
         default:
             throw HostbarError.invalid("Unknown tool \(name)")
@@ -190,6 +186,8 @@ enum AgentTools {
             "state": rt.state.key,
             "urls": model.urls(for: p),
             "spa_fallback": p.spaFallback,
+            "icon": "/icon/\(p.id.uuidString).png",
+            "uses_schedule": p.prefersSchedule,
             "proxies": p.proxies.map { ["prefix": $0.normalizedPrefix, "target": $0.normalizedTarget] },
             "schedule": p.schedule.map { ["days": $0.dayKeysSorted, "start": ScheduleWindow.timeText($0.start), "end": ScheduleWindow.timeText($0.end)] },
         ]

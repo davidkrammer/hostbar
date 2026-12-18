@@ -6,14 +6,12 @@ struct SettingsView: View {
         TabView {
             GeneralSettings()
                 .tabItem { Label("General", systemImage: "gearshape") }
-            if isSandboxed {
-                FolderSettings()
-                    .tabItem { Label("Folders", systemImage: "folder") }
-            }
+            PhoneSettings()
+                .tabItem { Label("iPhone", systemImage: "iphone") }
             AgentSettings()
                 .tabItem { Label("Agents", systemImage: "sparkles") }
         }
-        .frame(width: 600, height: 440)
+        .frame(width: 620, height: 520)
     }
 }
 
@@ -26,57 +24,10 @@ private struct GeneralSettings: View {
                 get: { model.launchAtLogin },
                 set: { model.setLaunchAtLogin($0) }
             ))
-            Text("Projects set to On, or inside a schedule window, start again automatically when Hostbar opens. Closing the window keeps the servers running in the menu bar.")
+            Text("Everything that is switched on starts again when Hostbar opens. Closing the window keeps it all running from the menu bar. Quitting Hostbar stops its servers and commands; Mac apps keep running.")
                 .font(.callout).foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
-    }
-}
-
-private struct FolderSettings: View {
-    @Environment(AppModel.self) private var model
-    @State private var error: String?
-
-    var body: some View {
-        Form {
-            Section {
-                if model.folders.isEmpty {
-                    Text("No folders yet").foregroundStyle(.secondary)
-                }
-                ForEach(model.folders) { folder in
-                    HStack {
-                        Image(systemName: "folder")
-                        Text(folder.path).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        Button("Remove", systemImage: "minus.circle.fill") { model.removeAllowedFolder(folder.id) }
-                            .labelStyle(.iconOnly)
-                            .buttonStyle(.borderless)
-                            .foregroundStyle(.red)
-                    }
-                }
-                Button("Add Folder…", systemImage: "plus") { pick() }
-                    .buttonStyle(.borderless)
-            } header: {
-                Text("Allowed folders")
-            } footer: {
-                Text("Agents and the CLI can add projects anywhere inside these folders, e.g. ~/Random Projects. Folders you drag into Hostbar work without this.")
-            }
-            if let error { Text(error).foregroundStyle(.red) }
-        }
-        .formStyle(.grouped)
-    }
-
-    private func pick() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = true
-        panel.prompt = "Allow"
-        panel.message = "Choose folders that agents may add projects from"
-        guard panel.runModal() == .OK else { return }
-        for url in panel.urls {
-            do { try model.addAllowedFolder(url) } catch { self.error = error.localizedDescription }
-        }
     }
 }
 
@@ -118,7 +69,7 @@ private struct AgentSettings: View {
             } header: {
                 Text("Agent access (MCP)")
             } footer: {
-                Text("Only reachable from this Mac (127.0.0.1). Every request needs the token.")
+                Text(model.remoteAccess ? "Reachable from this Mac and, for the iPhone app, from your network and Tailscale. Every request needs the token." : "Only reachable from this Mac (127.0.0.1). Every request needs the token.")
             }
             Section("Connect an agent") {
                 Button("Copy Claude Code command", systemImage: "terminal") {
@@ -154,5 +105,52 @@ private struct AgentSettings: View {
     private func applyPort() {
         guard let port = Int(portText) else { portError = "Enter a number."; return }
         do { try model.setControlPort(port); portError = nil } catch { portError = error.localizedDescription }
+    }
+}
+
+private struct PhoneSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Allow the iPhone app to connect", isOn: Binding(
+                    get: { model.remoteAccess },
+                    set: { model.setRemoteAccess($0) }
+                ))
+            } footer: {
+                Text("Hostbar Remote on your iPhone can switch projects on and off, change schedules and read logs. Pairing gives the iPhone a secret token, so only devices you pair can connect.")
+            }
+            if model.remoteAccess {
+                Section("Pair your iPhone") {
+                    HStack(alignment: .top, spacing: 18) {
+                        QRCodeView(text: model.pairingLink)
+                            .frame(width: 170, height: 170)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Open Hostbar Remote and scan this code.").font(.callout.weight(.medium))
+                            Text("The code contains this Mac's addresses and the access token. Don't share it.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Button("Copy Pairing Link", systemImage: "link") { copyToPasteboard(model.pairingLink) }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                Section {
+                    let lan = NetworkInfo.lanAddresses()
+                    let tailscale = NetworkInfo.tailscaleAddresses()
+                    LabeledContent("Home network", value: lan.isEmpty ? "Not connected" : lan.joined(separator: ", "))
+                    LabeledContent("Tailscale", value: tailscale.isEmpty ? "Not running" : tailscale.joined(separator: ", "))
+                    if let host = NetworkInfo.localHostName() {
+                        LabeledContent("Name", value: host)
+                    }
+                    LabeledContent("Port", value: String(model.settings.controlPort))
+                } header: {
+                    Text("Addresses")
+                } footer: {
+                    Text("At home the iPhone connects over your network. Away from home it works through Tailscale: install it on the Mac and the iPhone and sign in to the same account. Tailscale traffic is encrypted; on your home network the connection is plain HTTP, so only pair on networks you trust.")
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 }

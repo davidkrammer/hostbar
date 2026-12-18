@@ -1,7 +1,7 @@
 import Foundation
 
-/// Runs a project's own server command (e.g. `npm run dev`, `python3 server.py`) in its folder.
-/// The port is passed as `PORT` (and `HOST=0.0.0.0`). Commands run with the PATH of your
+/// Runs any command in a project's folder: a dev server (`npm run dev`, `python3 server.py`),
+/// a bot, a worker or a script. A port, if any, is passed as `PORT` (and `HOST=0.0.0.0`). Commands run with the PATH of your
 /// login shell, so tools from Homebrew, nvm, volta or pyenv are found like in Terminal.
 nonisolated final class CommandProcess: @unchecked Sendable {
     private let process = Process()
@@ -10,7 +10,7 @@ nonisolated final class CommandProcess: @unchecked Sendable {
     private let lock = NSLock()
     private var pending = ""
 
-    init(command: String, folder: URL, port: Int,
+    init(command: String, folder: URL, port: Int?,
          onOutput: @escaping @Sendable (String) -> Void,
          onExit: @escaping @Sendable (Int32) -> Void) {
         self.onOutput = onOutput
@@ -18,8 +18,10 @@ nonisolated final class CommandProcess: @unchecked Sendable {
         process.arguments = ["-c", "exec \(command)"]
         process.currentDirectoryURL = folder
         var env = ProcessInfo.processInfo.environment
-        env["PORT"] = String(port)
-        env["HOST"] = "0.0.0.0"
+        if let port {
+            env["PORT"] = String(port)
+            env["HOST"] = "0.0.0.0"
+        }
         env["PYTHONUNBUFFERED"] = "1"
         env["FORCE_COLOR"] = "0"
         env["PATH"] = ShellEnvironment.path

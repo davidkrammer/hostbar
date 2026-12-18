@@ -1,17 +1,27 @@
 import Foundation
 
-/// Local control endpoint for agents and the `hostbar` CLI, on 127.0.0.1 only.
-///   GET  /health  → {"ok":true} (no token)
-///   POST /mcp     → MCP (streamable HTTP, JSON responses), needs `Authorization: Bearer <token>`
+/// Control endpoint for agents, the `hostbar` CLI and the iPhone app.
+/// On 127.0.0.1 only, or on all interfaces when remote access is on.
+///   GET  /health          → {"ok":true} (no token)
+///   POST /mcp             → MCP (streamable HTTP, JSON responses)
+///   GET  /icon/<id>.png   → the project's icon
+/// Everything except /health needs `Authorization: Bearer <token>`.
 nonisolated enum ControlAPI {
     static func handle(_ request: HTTPRequest, token: String) async -> HTTPResponse {
         switch (request.method, request.rawPath) {
         case ("GET", "/health"):
             return .json(200, Data(#"{"ok":true,"app":"Hostbar"}"#.utf8))
-        case (_, "/mcp"):
-            guard request.headers["authorization"] == "Bearer \(token)" else {
-                return .json(401, Data(#"{"error":"Missing or wrong token. See Hostbar › Settings › Agents."}"#.utf8))
+        case ("GET", let path) where path.hasPrefix("/icon/"):
+            guard authorized(request, token: token) else { return unauthorized }
+            let id = String(path.dropFirst("/icon/".count).prefix { $0 != "." })
+            let png = await MainActor.run { () -> Data? in
+                guard let p = AppModel.shared.findProject(id) else { return nil }
+                return ProjectIcons.png(for: p)
             }
+            guard let png else { return .text(404, "No icon") }
+            return HTTPResponse(status: 200, headers: [("Content-Type", "image/png"), ("Cache-Control", "max-age=60")], body: png)
+        case (_, "/mcp"):
+            guard authorized(request, token: token) else { return unauthorized }
             guard request.method == "POST" else {
                 return HTTPResponse(status: 405, headers: [("Allow", "POST")])
             }
@@ -23,6 +33,16 @@ nonisolated enum ControlAPI {
             return .text(404, "Not found")
         }
     }
+
+    private static let unauthorized = HTTPResponse.json(401, Data(#"{"error":"Missing or wrong token. See Hostbar › Settings."}"#.utf8))
+
+    /// Constant-time token check.
+    private static func authorized(_ request: HTTPRequest, token: String) -> Bool {
+        let given = Array((request.headers["authorization"] ?? "").utf8)
+        let expected = Array("Bearer \(token)".utf8)
+        guard given.count == expected.count else { return false }
+        return zip(given, expected).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0
+    }
 }
 
 /// MCP JSON-RPC: initialize, tools/list, tools/call. The same tools back the CLI.
@@ -31,9 +51,9 @@ enum AgentAPI {
     static let supportedVersions = ["2025-06-18", "2025-03-26", "2024-11-05"]
 
     static let instructions = """
-    Hostbar serves local project folders as web servers on this Mac. \
-    A project is a folder; Hostbar serves it straight from disk, so edit the files in the project's path \
-    and the change is live on the next page load (no restart needed for 'site' projects). \
+    Hostbar runs local projects on this Mac: websites (folders it serves itself), commands (dev servers, \
+    Python servers, bots, workers, scripts) and Mac apps (.app), each switched on, off or on a weekly schedule. \
+    A project runs from its path, so edit the files there; websites show changes on the next page load. \
     Modes: off, on, schedule (weekly windows). Use proxies to reach LAN devices or APIs without CORS issues, \
     e.g. {"prefix":"/device","target":"http://192.168.1.50"} makes /device/x fetch http://192.168.1.50/x. \
     Kind 'command' runs the project's own server (npm run dev, python3 server.py, …) with PORT set; \

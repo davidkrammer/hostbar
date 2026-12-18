@@ -13,7 +13,10 @@ struct ScheduleEditor: View {
             } onDelete: {
                 var p = project
                 p.schedule.removeAll { $0.id == window.id }
-                if p.schedule.isEmpty { p.mode = .off }
+                if p.schedule.isEmpty {
+                    p.usesSchedule = false
+                    if p.mode == .schedule { p.mode = .on }
+                }
                 model.update(p)
             }
         }

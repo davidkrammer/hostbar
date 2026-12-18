@@ -23,6 +23,29 @@ nonisolated enum NetworkInfo {
         return result
     }
 
+    /// Tailscale addresses (100.64.0.0/10 on a utun interface), if Tailscale is running.
+    static func tailscaleAddresses() -> [String] {
+        var result: [String] = []
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return [] }
+        defer { freeifaddrs(ifaddr) }
+        for ptr in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            guard let addr = ptr.pointee.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET),
+                  String(cString: ptr.pointee.ifa_name).hasPrefix("utun") else { continue }
+            let raw = addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
+            // 100.64.0.0/10
+            guard raw & 0xFFC0_0000 == 0x6440_0000 else { continue }
+            let ip = "\(raw >> 24).\((raw >> 16) & 0xFF).\((raw >> 8) & 0xFF).\(raw & 0xFF)"
+            if !result.contains(ip) { result.append(ip) }
+        }
+        return result
+    }
+
+    /// The Mac's name as shown in Sharing settings, e.g. "Studio".
+    static func computerName() -> String {
+        (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? Host.current().localizedName ?? "Mac"
+    }
+
     /// Bonjour name such as `My-Mac.local`.
     static func localHostName() -> String? {
         guard let name = SCDynamicStoreCopyLocalHostName(nil) as String? else { return nil }

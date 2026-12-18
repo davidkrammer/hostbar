@@ -18,8 +18,7 @@ struct HostbarApp: App {
             MenuBarView()
                 .environment(model)
         } label: {
-            Image(systemName: model.runningCount > 0 ? "server.rack" : "server.rack")
-                .symbolRenderingMode(.hierarchical)
+            Image(model.runningCount > 0 ? "MenuBarOn" : "MenuBarOff")
         }
         .menuBarExtraStyle(.window)
 

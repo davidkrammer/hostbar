@@ -19,17 +19,24 @@ struct ProjectsView: View {
             .overlay {
                 if model.projects.isEmpty {
                     ContentUnavailableView {
-                        Label("Drop a folder", systemImage: "folder.badge.plus")
+                        Label("No projects", systemImage: "tray")
                     } description: {
-                        Text("Drag a project folder here, or click +.")
+                        Text("Drop a folder or an app here.")
                     }
                 }
             }
-            .navigationSplitViewColumnWidth(min: 230, ideal: 260)
+            .navigationSplitViewColumnWidth(min: 250, ideal: 280)
             .toolbar {
                 ToolbarItem {
-                    Button("Add Folder", systemImage: "plus") { pickFolder() }
-                        .help("Add a project folder")
+                    Menu {
+                        Button("Folder…", systemImage: "folder") { pick(apps: false) }
+                        Button("Mac App…", systemImage: "app") { pick(apps: true) }
+                    } label: {
+                        Label("Add", systemImage: "plus")
+                    } primaryAction: {
+                        pick(apps: false)
+                    }
+                    .help("Add a folder (click) or a Mac app (hold)")
                 }
             }
         } detail: {
@@ -38,17 +45,18 @@ struct ProjectsView: View {
                     .id(id)
             } else {
                 ContentUnavailableView {
-                    Label("Hostbar", systemImage: "server.rack")
+                    Label("Drop a folder or an app", systemImage: "square.and.arrow.down")
                 } description: {
-                    Text("Drop a project folder anywhere in this window. Hostbar serves it on your Mac and your network, straight from the folder.")
+                    Text("A website, a Node or Python server, a script, or a Mac app. Hostbar runs it, keeps it running and can follow a schedule.")
                 } actions: {
-                    Button("Add Folder…") { pickFolder() }
+                    Button("Add Folder…") { pick(apps: false) }
                         .buttonStyle(.borderedProminent)
+                    Button("Add App…") { pick(apps: true) }
                 }
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            addFolders(urls)
+            add(urls)
             return true
         } isTargeted: { isTargeted = $0 }
         .overlay {
@@ -56,41 +64,38 @@ struct ProjectsView: View {
                 RoundedRectangle(cornerRadius: 14)
                     .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: [8, 6]))
                     .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-                    .overlay(Label("Add as project", systemImage: "folder.badge.plus").font(.title2.bold()))
+                    .overlay(Label("Add to Hostbar", systemImage: "plus.circle.fill").font(.title2.bold()))
                     .padding(8)
                     .allowsHitTesting(false)
             }
         }
-        .alert("Couldn't add folder", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+        .alert("Couldn't add it", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(errorMessage ?? "")
         }
-        .onAppear {
-            if model.selection == nil { model.selection = model.projects.first?.id }
-        }
     }
 
-    private func pickFolder() {
+    private func pick(apps: Bool) {
         let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
+        panel.canChooseDirectories = !apps
+        panel.canChooseFiles = apps
         panel.allowsMultipleSelection = true
+        panel.treatsFilePackagesAsDirectories = false
+        if apps {
+            panel.allowedContentTypes = [.application]
+            panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        }
         panel.prompt = "Add"
-        panel.message = "Choose project folders to serve"
-        if panel.runModal() == .OK { addFolders(panel.urls) }
+        panel.message = apps ? "Choose Mac apps Hostbar should open, keep running or schedule" : "Choose project folders"
+        if panel.runModal() == .OK { add(panel.urls) }
     }
 
-    private func addFolders(_ urls: [URL]) {
+    private func add(_ urls: [URL]) {
         var last: UUID?
         for url in urls {
-            var isDir: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
-                errorMessage = "\(url.lastPathComponent) is not a folder."
-                continue
-            }
             do {
-                last = try model.addProject(folder: url, userGranted: true).id
+                last = try model.addProject(at: url).id
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -102,28 +107,38 @@ struct ProjectsView: View {
 struct ProjectRow: View {
     let project: Project
     let runtime: ProjectRuntime
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         HStack(spacing: 10) {
-            StatusDot(state: runtime.state)
-            VStack(alignment: .leading, spacing: 2) {
+            ProjectIconView(project: project, size: 30)
+                .overlay(alignment: .bottomTrailing) {
+                    StatusDot(state: runtime.state, size: 9)
+                        .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
+                        .offset(x: 3, y: 3)
+                }
+            VStack(alignment: .leading, spacing: 1) {
                 Text(project.name).font(.body.weight(.medium)).lineLimit(1)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
-            Spacer()
-            Text(verbatim: ":\(project.port)")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            Toggle("On", isOn: Binding(get: { project.isOn }, set: { model.setOn(project.id, $0) }))
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .labelsHidden()
         }
         .padding(.vertical, 3)
     }
 
     private var subtitle: String {
-        switch project.mode {
-        case .off: "Off"
-        case .on: runtime.state == .running ? "Running" : runtime.state.title
-        case .schedule:
-            runtime.state == .running ? "Running · scheduled" : (project.schedule.first?.summary ?? "No schedule")
+        var parts: [String] = []
+        switch runtime.state {
+        case .failed: parts.append("Problem")
+        case .stopped: parts.append(project.isOn ? "Starting…" : "Off")
+        default: parts.append(runtime.state.title)
         }
+        if project.mode == .schedule, runtime.state != .running { parts = ["Scheduled"] }
+        if project.hasPort { parts.append(":" + String(project.port)) }
+        return parts.joined(separator: " · ")
     }
 }

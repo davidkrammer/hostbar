@@ -3,19 +3,22 @@ import Foundation
 /// Guesses how to serve a folder:
 /// - package.json with a `dev` or `start` script → run it with the folder's package manager
 ///   (Vite gets `--port $PORT --host`, everything else reads `PORT`)
-/// - server.py / app.py / main.py / manage.py → run it with python3
+/// - server.py / app.py / main.py / manage.py → run it with python3 (port only if it looks like a web server)
 /// - anything else → Hostbar serves the folder itself
 nonisolated enum ProjectDetection {
-    static func detect(folder: URL) -> (kind: ServerKind, command: String) {
+    static func detect(folder: URL) -> (kind: ServerKind, command: String, isWebServer: Bool) {
         let fm = FileManager.default
         func has(_ name: String) -> Bool { fm.fileExists(atPath: folder.appendingPathComponent(name).path) }
 
-        if let command = nodeCommand(folder: folder, has: has) { return (.command, command) }
-        if has("manage.py") { return (.command, "python3 manage.py runserver 0.0.0.0:$PORT") }
+        if let command = nodeCommand(folder: folder, has: has) { return (.command, command, true) }
+        if has("manage.py") { return (.command, "python3 manage.py runserver 0.0.0.0:$PORT", true) }
         for script in ["server.py", "app.py", "main.py"] where has(script) && !has("index.html") {
-            return (.command, "python3 \(script)")
+            let text = (try? String(contentsOf: folder.appendingPathComponent(script), encoding: .utf8)) ?? ""
+            let web = ["http.server", "PORT", "flask", "Flask", "fastapi", "FastAPI", "uvicorn", "aiohttp", "bottle", "serve_forever"]
+                .contains { text.contains($0) }
+            return (.command, "python3 \(script)", web)
         }
-        return (.site, "")
+        return (.site, "", true)
     }
 
     private static func nodeCommand(folder: URL, has: (String) -> Bool) -> String? {

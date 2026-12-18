@@ -2,19 +2,19 @@
 """hostbar: control the Hostbar Mac app from the terminal (uses its local MCP endpoint).
 
   hostbar list                         projects, state, port, URL
-  hostbar add <folder> [--port N] [--name X] [--on]
+  hostbar add <folder|App.app> [--port N] [--name X] [--command "..."] [--on]
   hostbar start|stop|restart|remove <project>
   hostbar port <project> <port>
   hostbar mode <project> off|on|schedule
   hostbar schedule <project> mon,tue,wed 07:00-22:00 [sat,sun 09:00-23:00 ...]
   hostbar proxy <project> /prefix=http://target [/other=http://x ...]   (no routes = clear)
   hostbar logs <project> [lines]
-  hostbar folders                      folders agents may add projects from
   hostbar call <tool> '<json args>'    any MCP tool
   hostbar mcp-config                   JSON snippet for MCP clients
   hostbar setup <url> <token>          save the connection (Hostbar › Settings › Agents › Copy CLI setup command)
 
-<project> is a name, id or folder path.
+<project> is a name, id or folder path. Projects are websites (Hostbar serves the
+folder), commands (any server or script, with your Terminal's PATH) or Mac apps.
 """
 import json
 import os
@@ -25,7 +25,7 @@ import urllib.request
 CONFIG = os.path.expanduser("~/.config/hostbar/control.json")
 # Written by the app on every launch.
 APP_SUPPORT = os.path.expanduser("~/Library/Application Support/Hostbar/control.json")
-# Sandboxed builds only (readable for unsigned dev builds).
+# Old sandboxed builds (0.1.0 previews).
 CONTAINER = os.path.expanduser(
     "~/Library/Containers/at.strics.Hostbar/Data/Library/Application Support/Hostbar/control.json"
 )
@@ -76,8 +76,10 @@ def call(tool, args=None):
 
 def show_project(p):
     dot = {"running": "●", "starting": "◐", "waiting": "◷", "failed": "✕"}.get(p["state"], "○")
-    lan = next((u for u in p["urls"] if "localhost" not in u and ".local" not in u), p["urls"][0])
-    line = f"{dot} {p['name']:<24} {p['mode']:<9} {p['state']:<9} :{p['port']:<6} {lan}"
+    urls = p.get("urls") or []
+    lan = next((u for u in urls if "localhost" not in u and ".local" not in u), urls[0] if urls else "")
+    port = f":{p['port']}" if p.get("port") else ("app" if p.get("kind") == "app" else "-")
+    line = f"{dot} {p['name']:<24} {p['mode']:<9} {p['state']:<9} {port:<7} {lan}".rstrip()
     if p.get("error"):
         line += f"\n    error: {p['error']}"
     return line
@@ -103,7 +105,7 @@ def main(argv):
             print(show_project(p))
     elif cmd == "add":
         if not rest:
-            sys.exit("usage: hostbar add <folder> [--port N] [--name X] [--on]")
+            sys.exit('usage: hostbar add <folder|App.app> [--port N] [--name X] [--command "..."] [--on]')
         args = {"path": os.path.abspath(os.path.expanduser(rest[0]))}
         i = 1
         while i < len(rest):
@@ -111,6 +113,8 @@ def main(argv):
                 args["port"] = int(rest[i + 1]); i += 2
             elif rest[i] == "--name":
                 args["name"] = rest[i + 1]; i += 2
+            elif rest[i] == "--command":
+                args["command"] = rest[i + 1]; args["kind"] = "command"; i += 2
             elif rest[i] == "--on":
                 args["mode"] = "on"; i += 1
             else:
@@ -159,9 +163,6 @@ def main(argv):
         if len(rest) > 1:
             args["lines"] = int(rest[1])
         print(call("get_logs", args))
-    elif cmd == "folders":
-        for f in call("list_allowed_folders")["folders"]:
-            print(f)
     elif cmd == "call":
         if not rest:
             sys.exit("usage: hostbar call <tool> '<json>'")
