@@ -29,7 +29,7 @@
 - **Open it anywhere on your network.** Every project shows its localhost, LAN IP and `.local` addresses, plus a QR code to open it on your phone.
 - **Proxy routes** for static projects: `/api` → `http://192.168.1.50:8080` lets a page talk to another device or API through Hostbar, without CORS problems. Handy for dashboards that read a smart-home device, a solar inverter or a local API.
 - **Logs** per project: requests, errors and the server's own output.
-- **Menu bar** with every project, its icon, status and an on/off switch. Closing the window keeps everything running. Quitting Hostbar stops its servers and commands; Mac apps keep running.
+- **Lives in the menu bar**, with every project, its icon, status and an on/off switch. No Dock icon; the window opens from the menu bar (or by opening Hostbar again) and closing it keeps everything running. Quitting Hostbar stops its servers and commands; Mac apps keep running.
 
 Hidden files such as `.env` and `.git` are never served by the built-in server.
 

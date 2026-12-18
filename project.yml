@@ -33,6 +33,8 @@ targets:
         ENABLE_APP_SANDBOX: NO
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
         INFOPLIST_KEY_CFBundleDisplayName: Hostbar
+        # Menu bar app: no Dock icon.
+        INFOPLIST_KEY_LSUIElement: YES
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Hostbar serves your projects to devices on your network and forwards proxy routes to devices you choose.
         INFOPLIST_KEY_NSHumanReadableCopyright: Copyright 2026 STRICS IT GmbH
       # Builds are ad-hoc signed so anyone can build from source. For your own signed

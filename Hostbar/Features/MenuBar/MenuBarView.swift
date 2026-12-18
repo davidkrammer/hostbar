@@ -4,6 +4,7 @@ import SwiftUI
 struct MenuBarView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -47,8 +48,12 @@ struct MenuBarView: View {
                     NSApp.activate()
                 }
                 Spacer()
-                SettingsLink { Image(systemName: "gearshape") }
-                    .help("Settings")
+                Button("Settings", systemImage: "gearshape") {
+                    openSettings()
+                    NSApp.activate()
+                }
+                .labelStyle(.iconOnly)
+                .help("Settings")
                 Button("Quit", systemImage: "power") { NSApp.terminate(nil) }
                     .labelStyle(.iconOnly)
                     .help("Quit Hostbar (stops its servers and commands; apps keep running)")
