@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""hostbar: control the Hostbar Mac app from the terminal (uses its local MCP endpoint).
+
+  hostbar list                         projects, state, port, URL
+  hostbar add <folder> [--port N] [--name X] [--on]
+  hostbar start|stop|restart|remove <project>
+  hostbar port <project> <port>
+  hostbar mode <project> off|on|schedule
+  hostbar schedule <project> mon,tue,wed 07:00-22:00 [sat,sun 09:00-23:00 ...]
+  hostbar proxy <project> /prefix=http://target [/other=http://x ...]   (no routes = clear)
+  hostbar logs <project> [lines]
+  hostbar folders                      folders agents may add projects from
+  hostbar call <tool> '<json args>'    any MCP tool
+  hostbar mcp-config                   JSON snippet for MCP clients
+  hostbar setup <url> <token>          save the connection (Hostbar › Settings › Agents › Copy CLI setup command)
+
+<project> is a name, id or folder path.
+"""
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+CONFIG = os.path.expanduser("~/.config/hostbar/control.json")
+# Written by the app on every launch.
+APP_SUPPORT = os.path.expanduser("~/Library/Application Support/Hostbar/control.json")
+# Sandboxed builds only (readable for unsigned dev builds).
+CONTAINER = os.path.expanduser(
+    "~/Library/Containers/at.strics.Hostbar/Data/Library/Application Support/Hostbar/control.json"
+)
+
+
+def control():
+    for path in (CONFIG, APP_SUPPORT, CONTAINER):
+        try:
+            with open(path) as f:
+                return json.load(f)
+        except (FileNotFoundError, PermissionError):
+            continue
+    sys.exit("hostbar isn't connected yet. In Hostbar › Settings › Agents click "
+             "'Copy CLI setup command' and run it in Terminal.")
+
+
+def setup(url, token):
+    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+    fd = os.open(CONFIG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump({"url": url, "token": token}, f, indent=2)
+    print(f"Saved to {CONFIG}")
+
+
+def call(tool, args=None):
+    c = control()
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                       "params": {"name": tool, "arguments": args or {}}}).encode()
+    req = urllib.request.Request(c["url"], data=body, method="POST", headers={
+        "Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+        "Authorization": f"Bearer {c['token']}"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            reply = json.load(r)
+    except urllib.error.URLError as e:
+        sys.exit(f"Hostbar isn't running ({e.reason}). Open the app.")
+    if "error" in reply:
+        sys.exit(reply["error"].get("message"))
+    result = reply["result"]
+    text = result["content"][0]["text"]
+    if result.get("isError"):
+        sys.exit(text)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return text
+
+
+def show_project(p):
+    dot = {"running": "●", "starting": "◐", "waiting": "◷", "failed": "✕"}.get(p["state"], "○")
+    lan = next((u for u in p["urls"] if "localhost" not in u and ".local" not in u), p["urls"][0])
+    line = f"{dot} {p['name']:<24} {p['mode']:<9} {p['state']:<9} :{p['port']:<6} {lan}"
+    if p.get("error"):
+        line += f"\n    error: {p['error']}"
+    return line
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "setup":
+        if len(rest) != 2:
+            sys.exit("usage: hostbar setup <url> <token>")
+        setup(rest[0], rest[1])
+        print(f"{len(call('list_projects')['projects'])} projects found. Try: hostbar list")
+        return
+
+    if cmd in ("list", "ls", "status"):
+        projects = call("list_projects")["projects"]
+        if not projects:
+            print("No projects. Add one: hostbar add <folder>")
+        for p in projects:
+            print(show_project(p))
+    elif cmd == "add":
+        if not rest:
+            sys.exit("usage: hostbar add <folder> [--port N] [--name X] [--on]")
+        args = {"path": os.path.abspath(os.path.expanduser(rest[0]))}
+        i = 1
+        while i < len(rest):
+            if rest[i] == "--port":
+                args["port"] = int(rest[i + 1]); i += 2
+            elif rest[i] == "--name":
+                args["name"] = rest[i + 1]; i += 2
+            elif rest[i] == "--on":
+                args["mode"] = "on"; i += 1
+            else:
+                sys.exit(f"unknown option {rest[i]}")
+        print(show_project(call("add_project", args)))
+    elif cmd in ("start", "stop", "restart", "remove"):
+        if len(rest) != 1:
+            sys.exit(f"usage: hostbar {cmd} <project>")
+        tool = "remove_project" if cmd == "remove" else cmd
+        out = call(tool, {"project": rest[0]})
+        print(show_project(out) if isinstance(out, dict) and "state" in out else out)
+    elif cmd == "port":
+        if len(rest) != 2:
+            sys.exit("usage: hostbar port <project> <port>")
+        print(show_project(call("update_project", {"project": rest[0], "port": int(rest[1])})))
+    elif cmd == "mode":
+        if len(rest) != 2:
+            sys.exit("usage: hostbar mode <project> off|on|schedule")
+        print(show_project(call("set_mode", {"project": rest[0], "mode": rest[1]})))
+    elif cmd == "schedule":
+        if len(rest) < 3 or len(rest) % 2 == 0:
+            sys.exit("usage: hostbar schedule <project> mon,tue 07:00-22:00 [days times ...]")
+        windows = []
+        for days, times in zip(rest[1::2], rest[2::2]):
+            start, end = times.split("-")
+            windows.append({"days": days.split(","), "start": start, "end": end})
+        p = call("set_schedule", {"project": rest[0], "windows": windows})
+        print(show_project(p))
+        for w in p["schedule"]:
+            print(f"    {','.join(w['days'])} {w['start']}-{w['end']}")
+    elif cmd == "proxy":
+        if not rest:
+            sys.exit("usage: hostbar proxy <project> /prefix=http://target ...")
+        rules = []
+        for spec in rest[1:]:
+            prefix, _, target = spec.partition("=")
+            rules.append({"prefix": prefix, "target": target})
+        p = call("update_project", {"project": rest[0], "proxies": rules})
+        print(show_project(p))
+        for r in p["proxies"]:
+            print(f"    {r['prefix']} → {r['target']}")
+    elif cmd == "logs":
+        if not rest:
+            sys.exit("usage: hostbar logs <project> [lines]")
+        args = {"project": rest[0]}
+        if len(rest) > 1:
+            args["lines"] = int(rest[1])
+        print(call("get_logs", args))
+    elif cmd == "folders":
+        for f in call("list_allowed_folders")["folders"]:
+            print(f)
+    elif cmd == "call":
+        if not rest:
+            sys.exit("usage: hostbar call <tool> '<json>'")
+        out = call(rest[0], json.loads(rest[1]) if len(rest) > 1 else {})
+        print(json.dumps(out, indent=2, ensure_ascii=False) if not isinstance(out, str) else out)
+    elif cmd == "mcp-config":
+        c = control()
+        print(json.dumps({"mcpServers": {"hostbar": {
+            "type": "http", "url": c["url"], "headers": {"Authorization": f"Bearer {c['token']}"}}}}, indent=2))
+    else:
+        sys.exit(f"unknown command {cmd}. Try: hostbar help")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

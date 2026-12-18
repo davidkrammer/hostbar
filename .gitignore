@@ -1,0 +1,20 @@
+# Secrets
+*.p8
+*.pem
+.env*
+
+# Xcode
+*.xcodeproj/
+*.xcuserstate
+xcuserdata/
+DerivedData/
+build/
+
+# macOS
+.DS_Store
+
+# Tools
+.claude/
+__pycache__/
+*.pyc
+result*.json

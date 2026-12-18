@@ -1,0 +1,47 @@
+name: Hostbar
+options:
+  bundleIdPrefix: at.strics
+  deploymentTarget:
+    macOS: '26.0'
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    MACOSX_DEPLOYMENT_TARGET: '26.0'
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: '-'
+    ENABLE_HARDENED_RUNTIME: YES
+    GENERATE_INFOPLIST_FILE: YES
+    MARKETING_VERSION: '0.1.0'
+    CURRENT_PROJECT_VERSION: '1'
+targets:
+  Hostbar:
+    type: application
+    platform: macOS
+    sources:
+      - path: Hostbar
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: at.strics.Hostbar
+        ENABLE_APP_SANDBOX: NO
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
+        INFOPLIST_KEY_CFBundleDisplayName: Hostbar
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Hostbar serves your projects to devices on your network and forwards proxy routes to devices you choose.
+        INFOPLIST_KEY_NSHumanReadableCopyright: Copyright 2026 STRICS IT GmbH
+      # Builds are ad-hoc signed so anyone can build from source. For your own signed
+      # build, set DEVELOPMENT_TEAM (and CODE_SIGN_IDENTITY) in Xcode or a local .xcconfig.
+    scheme:
+      testTargets: [HostbarTests]
+  HostbarTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests]
+    dependencies:
+      - target: Hostbar
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        BUNDLE_LOADER: $(TEST_HOST)
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Hostbar.app/Contents/MacOS/Hostbar

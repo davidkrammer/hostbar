@@ -1,0 +1,123 @@
+import XCTest
+@testable import Hostbar
+
+final class ScheduleTests: XCTestCase {
+    private var calendar: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Europe/Vienna")!
+        return c
+    }
+
+    private func date(_ text: String) -> Date {
+        // 2026-12-14 is a Monday.
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f.date(from: text)!
+    }
+
+    func testDaytimeWindow() {
+        let w = ScheduleWindow(weekdays: [2, 3, 4, 5, 6], start: 7 * 60, end: 22 * 60)
+        XCTAssertTrue(w.contains(date("2026-12-14 07:00"), calendar: calendar))
+        XCTAssertTrue(w.contains(date("2026-12-18 21:59"), calendar: calendar))
+        XCTAssertFalse(w.contains(date("2026-12-18 22:00"), calendar: calendar))
+        XCTAssertFalse(w.contains(date("2026-12-19 12:00"), calendar: calendar)) // Saturday
+    }
+
+    func testOvernightWindow() {
+        // Friday 22:00 → Saturday 02:00
+        let w = ScheduleWindow(weekdays: [6], start: 22 * 60, end: 2 * 60)
+        XCTAssertTrue(w.contains(date("2026-12-18 23:30"), calendar: calendar))
+        XCTAssertTrue(w.contains(date("2026-12-19 01:59"), calendar: calendar))
+        XCTAssertFalse(w.contains(date("2026-12-19 02:00"), calendar: calendar))
+        XCTAssertFalse(w.contains(date("2026-12-18 01:00"), calendar: calendar)) // Thursday night not included
+    }
+
+    func testAllDayWindow() {
+        let w = ScheduleWindow(weekdays: [1], start: 0, end: 0)
+        XCTAssertTrue(w.contains(date("2026-12-20 15:00"), calendar: calendar))
+        XCTAssertFalse(w.contains(date("2026-12-21 15:00"), calendar: calendar))
+    }
+
+    func testParsing() {
+        XCTAssertEqual(ScheduleWindow.weekday(from: "Mon"), 2)
+        XCTAssertEqual(ScheduleWindow.weekday(from: "sunday"), 1)
+        XCTAssertEqual(ScheduleWindow.minutes(from: "07:30"), 450)
+        XCTAssertNil(ScheduleWindow.minutes(from: "25:00"))
+    }
+}
+
+final class SiteHandlerTests: XCTestCase {
+    func testPathStaysInsideRoot() {
+        let root = URL(fileURLWithPath: "/tmp/site", isDirectory: true)
+        XCTAssertEqual(SiteHandler.resolve(path: "/index.html", in: root)?.path, "/tmp/site/index.html")
+        XCTAssertNil(SiteHandler.resolve(path: "/../etc/passwd", in: root))
+        XCTAssertNil(SiteHandler.resolve(path: "/a/../../etc", in: root))
+    }
+
+    func testProxyMatching() {
+        let rules = [ProxyRule(prefix: "/device/", target: "192.168.1.50/"), ProxyRule(prefix: "/device/api", target: "http://x")]
+        XCTAssertEqual(SiteHandler.matchingRule(for: "/device/api/status", in: rules)?.target, "http://x")
+        XCTAssertEqual(SiteHandler.matchingRule(for: "/device/components", in: rules)?.target, "192.168.1.50/")
+        XCTAssertNil(SiteHandler.matchingRule(for: "/devicex", in: rules))
+        let url = SiteHandler.proxyURL(for: "/device/components/readable?a=1", rule: rules[0])
+        XCTAssertEqual(url?.absoluteString, "http://192.168.1.50/components/readable?a=1")
+    }
+
+    func testRequestParsing() {
+        let raw = Data("POST /mcp?x=1 HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\n{}".utf8)
+        guard case .complete(let request) = HTTPServer.parse(raw, remote: "t", maxBody: 100) else {
+            return XCTFail("not parsed")
+        }
+        XCTAssertEqual(request.method, "POST")
+        XCTAssertEqual(request.rawPath, "/mcp")
+        XCTAssertEqual(request.query, "x=1")
+        XCTAssertEqual(request.body, Data("{}".utf8))
+        let partial = Data("GET / HTTP/1.1\r\nContent-Length: 5\r\n\r\nab".utf8)
+        if case .complete = HTTPServer.parse(partial, remote: "t", maxBody: 100) { XCTFail("should be incomplete") }
+    }
+}
+
+final class DetectionTests: XCTestCase {
+    private func folder(_ files: [String: String]) throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for (name, text) in files { try text.write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8) }
+        return dir
+    }
+
+    func testStaticFolder() throws {
+        let r = ProjectDetection.detect(folder: try folder(["index.html": "<p>hi"]))
+        XCTAssertEqual(r.kind, .site)
+    }
+
+    func testViteWithPnpm() throws {
+        let r = ProjectDetection.detect(folder: try folder([
+            "package.json": #"{"scripts":{"dev":"vite"}}"#, "pnpm-lock.yaml": "", "index.html": "",
+        ]))
+        XCTAssertEqual(r.kind, .command)
+        XCTAssertEqual(r.command, "pnpm dev --port $PORT --host")
+    }
+
+    func testNextWithNpm() throws {
+        let r = ProjectDetection.detect(folder: try folder(["package.json": #"{"scripts":{"dev":"next dev","start":"next start"}}"#]))
+        XCTAssertEqual(r.command, "npm run dev -- -p $PORT")
+    }
+
+    func testPlainNodeStart() throws {
+        let r = ProjectDetection.detect(folder: try folder(["package.json": #"{"scripts":{"start":"node server.js"}}"#]))
+        XCTAssertEqual(r.command, "npm run start")
+    }
+
+    func testPythonServer() throws {
+        let r = ProjectDetection.detect(folder: try folder(["server.py": "print(1)"]))
+        XCTAssertEqual(r.kind, .command)
+        XCTAssertEqual(r.command, "python3 server.py")
+    }
+
+    func testPythonNextToIndexHtmlStaysStatic() throws {
+        let r = ProjectDetection.detect(folder: try folder(["server.py": "", "index.html": ""]))
+        XCTAssertEqual(r.kind, .site)
+    }
+}
