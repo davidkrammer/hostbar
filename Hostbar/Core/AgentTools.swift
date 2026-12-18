@@ -41,13 +41,14 @@ enum AgentTools {
             ]],
             "activate": ["type": "boolean", "description": "Switch mode to 'schedule' (default true)"],
         ], required: ["project", "windows"]),
-        tool("update_project", "Change a project's name, port, kind, command, SPA fallback or proxy routes. Running servers restart automatically when needed.", [
+        tool("update_project", "Change a project's name, port, kind, command, schedule use, SPA fallback or proxy routes. Running servers restart automatically when needed.", [
             "project": projectArg,
             "name": ["type": "string"],
             "port": ["type": "integer"],
             "kind": ["type": "string", "enum": ["site", "command"]],
             "command": ["type": "string"],
             "spa_fallback": ["type": "boolean", "description": "Serve index.html for unknown paths without extension"],
+            "uses_schedule": ["type": "boolean", "description": "true: runs only inside its schedule while on. false: always while on."],
             "proxies": ["type": "array", "description": "Replaces all proxy routes", "items": [
                 "type": "object",
                 "properties": ["prefix": ["type": "string"], "target": ["type": "string"]],
@@ -113,7 +114,13 @@ enum AgentTools {
                 }
                 return ScheduleWindow(weekdays: Set(days), start: start, end: end)
             }
-            if args["activate"] as? Bool ?? true { p.mode = p.schedule.isEmpty ? .off : .schedule }
+            if args["activate"] as? Bool ?? true {
+                p.mode = p.schedule.isEmpty ? .off : .schedule
+                p.usesSchedule = !p.schedule.isEmpty
+            } else if p.schedule.isEmpty {
+                p.usesSchedule = false
+                if p.mode == .schedule { p.mode = .on }
+            }
             model.update(p)
             return describe(model.project(p.id)!)
 
@@ -135,6 +142,11 @@ enum AgentTools {
                     guard let prefix = item["prefix"] as? String, let target = item["target"] as? String else { return nil }
                     return ProxyRule(prefix: prefix, target: target)
                 }
+            }
+            if let usesSchedule = args["uses_schedule"] as? Bool {
+                if usesSchedule && p.schedule.isEmpty { throw HostbarError.invalid("\(p.name) has no schedule yet; use set_schedule first.") }
+                p.usesSchedule = usesSchedule
+                if p.mode != .off { p.mode = usesSchedule ? .schedule : .on }
             }
             if p.kind == .command && p.command.isEmpty { throw HostbarError.invalid("A command project needs a command.") }
             model.update(p)

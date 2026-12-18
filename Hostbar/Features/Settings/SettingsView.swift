@@ -119,7 +119,7 @@ private struct PhoneSettings: View {
                     set: { model.setRemoteAccess($0) }
                 ))
             } footer: {
-                Text("Hostbar Remote on your iPhone can switch projects on and off, change schedules and read logs. Pairing gives the iPhone a secret token, so only devices you pair can connect.")
+                Text("Hostbar for iPhone can switch projects on and off, change schedules and read logs. Pairing gives the iPhone a secret token, so only devices you pair can connect.")
             }
             if model.remoteAccess {
                 Section("Pair your iPhone") {
@@ -127,7 +127,7 @@ private struct PhoneSettings: View {
                         QRCodeView(text: model.pairingLink)
                             .frame(width: 170, height: 170)
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Open Hostbar Remote and scan this code.").font(.callout.weight(.medium))
+                            Text("Open Hostbar on your iPhone and scan this code.").font(.callout.weight(.medium))
                             Text("The code contains this Mac's addresses and the access token. Don't share it.")
                                 .font(.caption).foregroundStyle(.secondary)
                             Button("Copy Pairing Link", systemImage: "link") { copyToPasteboard(model.pairingLink) }

@@ -7,6 +7,7 @@
 
 <p align="center">
   <a href="#build-and-install">Build and install</a> ·
+  <a href="#iphone-app">iPhone app</a> ·
   <a href="#ai-agents-mcp">AI agents (MCP)</a> ·
   <a href="#command-line">Command line</a> ·
   <a href="#support">Donate</a>
@@ -32,9 +33,22 @@
 
 Hidden files such as `.env` and `.git` are never served by the built-in server.
 
+## iPhone app
+
+`Remote/` is a small iPhone app (iOS 26+) that controls Hostbar on your Mac: every project with its icon and status, an on/off switch, Always or On a schedule, a schedule editor, restart, the log, and Open in Safari for servers.
+
+1. On the Mac: **Hostbar › Settings › iPhone**, switch on **Allow the iPhone app to connect**.
+2. On the iPhone: open Hostbar and scan the code (or paste the pairing link).
+
+The code holds the Mac's addresses and a secret token; the token is stored in the iPhone's Keychain. The app tries all addresses at once and uses the first that answers.
+
+**Away from home:** install [Tailscale](https://tailscale.com) on the Mac and the iPhone and sign in to the same account. Hostbar includes the Mac's Tailscale address in the pairing code, so the app reaches the Mac through Tailscale when you're not at home, with no port forwarding. Pair (or pair again) after Tailscale is set up. At home the connection is plain HTTP inside your network, protected by the token; through Tailscale it's encrypted.
+
+Build it with the `HostbarRemote` scheme in Xcode and run it on your iPhone (set your team under Signing & Capabilities).
+
 ## AI agents (MCP)
 
-Hostbar has a built-in MCP server, so Claude Code, Codex, Cursor and other agents can manage your projects. It only listens on `127.0.0.1` and every request needs a token.
+Hostbar has a built-in MCP server, so Claude Code, Codex, Cursor and other agents can manage your projects. It listens only on `127.0.0.1` (on your network too while iPhone access is on) and every request needs a token.
 
 Open **Hostbar › Settings › Agents** and copy the ready-made setup, for example for Claude Code:
 
@@ -90,7 +104,7 @@ On first use macOS asks once for **Local Network** access. Hostbar needs it to r
 
 ## Privacy
 
-Hostbar has no account, no analytics and no update check. It talks only to the projects you add, the proxy targets you set, and the agents you connect on your own Mac.
+Hostbar has no account, no analytics and no update check. It talks only to the projects you add, the proxy targets you set, the agents you connect on your own Mac, and the iPhones you pair. The iPhone app talks only to your paired Macs.
 
 ## Support
 
@@ -103,7 +117,7 @@ xcodegen generate
 xcodebuild -project Hostbar.xcodeproj -scheme Hostbar test
 ```
 
-Layout: `Hostbar/App` (entry point), `Hostbar/Core` (projects, HTTP server, static/proxy handler, command runner, scheduler, MCP), `Hostbar/Design`, `Hostbar/Features/{Projects,MenuBar,Settings}`, `cli/hostbar`, `Tests`.
+Layout: `Hostbar/App` (entry point), `Hostbar/Core` (projects, HTTP server, static/proxy handler, command runner, app launcher, scheduler, MCP), `Hostbar/Design` (icons, shared views), `Hostbar/Features/{Projects,MenuBar,Settings}`, `Hostbar/AppIcon.icon` (Icon Composer, shared by both apps), `Remote` (iPhone app), `cli/hostbar`, `Tests`.
 
 Hostbar is not sandboxed on purpose: the macOS App Sandbox doesn't allow starting `node`, `python3` or other programs, which is most of what Hostbar is for. That's also why it isn't in the Mac App Store.
 

@@ -1,0 +1,233 @@
+import Foundation
+import Observation
+import UIKit
+
+/// Paired Macs, the connection to the current one, and its projects.
+@Observable
+final class RemoteStore {
+    enum Connection: Equatable {
+        case idle
+        case connecting
+        case connected
+        case offline(String)
+    }
+
+    private(set) var macs: [PairedMac] = []
+    private(set) var currentID: UUID?
+    private(set) var projects: [RemoteProject] = []
+    private(set) var connection: Connection = .idle
+    private(set) var client: HostbarClient?
+    private(set) var icons: [String: UIImage] = [:]
+    var errorMessage: String?
+
+    private var refreshing = false
+    private let defaults = UserDefaults.standard
+
+    init() {
+        if let data = defaults.data(forKey: "macs"), let list = try? JSONDecoder().decode([PairedMac].self, from: data) {
+            macs = list
+        }
+        currentID = defaults.string(forKey: "currentMac").flatMap(UUID.init(uuidString:)) ?? macs.first?.id
+        if current == nil { currentID = macs.first?.id }
+    }
+
+    var current: PairedMac? { macs.first { $0.id == currentID } }
+
+    /// "Home network" or "Tailscale", for the connection line.
+    var connectedVia: String? {
+        guard connection == .connected, let client else { return nil }
+        return client.isTailscale ? "Tailscale" : "Home network"
+    }
+
+    private func persist() {
+        if let data = try? JSONEncoder().encode(macs) { defaults.set(data, forKey: "macs") }
+        defaults.set(currentID?.uuidString, forKey: "currentMac")
+    }
+
+    // MARK: Pairing
+
+    func pair(_ info: PairingInfo) {
+        let id: UUID
+        if let index = macs.firstIndex(where: { $0.name == info.name }) {
+            macs[index].hosts = info.hosts
+            macs[index].port = info.port
+            macs[index].lastHost = nil
+            id = macs[index].id
+        } else {
+            let mac = PairedMac(name: info.name, hosts: info.hosts, port: info.port)
+            macs.append(mac)
+            id = mac.id
+        }
+        Keychain.set(info.token, for: id.uuidString)
+        select(id)
+    }
+
+    func select(_ id: UUID) {
+        currentID = id
+        client = nil
+        projects = []
+        icons = [:]
+        connection = .idle
+        persist()
+    }
+
+    func remove(_ mac: PairedMac) {
+        Keychain.delete(mac.id.uuidString)
+        macs.removeAll { $0.id == mac.id }
+        if currentID == mac.id {
+            if let next = macs.first { select(next.id) } else { currentID = nil; client = nil; projects = []; connection = .idle }
+        }
+        persist()
+    }
+
+    // MARK: Connection
+
+    private enum Probe: Sendable {
+        case ok(HostbarClient, [RemoteProject])
+        case unauthorized
+        case failed
+    }
+
+    /// Tries every address of the current Mac at once and keeps the first that answers.
+    func connect() async {
+        guard let mac = current else { return }
+        guard let token = Keychain.get(mac.id.uuidString) else {
+            connection = .offline("The pairing is missing on this iPhone. Pair again.")
+            return
+        }
+        if connection != .connected { connection = .connecting }
+        var order: [String] = []
+        for host in [mac.lastHost].compactMap({ $0 }) + mac.hosts where !order.contains(host) { order.append(host) }
+        let port = mac.port
+
+        let result: Probe = await withTaskGroup(of: Probe.self) { group in
+            for (index, host) in order.enumerated() {
+                group.addTask {
+                    // Give earlier (preferred) addresses a small head start.
+                    if index > 0 { try? await Task.sleep(for: .milliseconds(120 * index)) }
+                    let candidate = HostbarClient(host: host, port: port, token: token)
+                    do {
+                        let list = try await candidate.decode(ProjectList.self, "list_projects", timeout: 4)
+                        return .ok(candidate, list.projects)
+                    } catch HostbarClient.ClientError.unauthorized {
+                        return .unauthorized
+                    } catch {
+                        return .failed
+                    }
+                }
+            }
+            var sawUnauthorized = false
+            for await probe in group {
+                switch probe {
+                case .ok:
+                    group.cancelAll()
+                    return probe
+                case .unauthorized: sawUnauthorized = true
+                case .failed: break
+                }
+            }
+            return sawUnauthorized ? .unauthorized : .failed
+        }
+
+        guard currentID == mac.id else { return } // switched Macs meanwhile
+        switch result {
+        case .ok(let found, let list):
+            client = found
+            projects = list
+            connection = .connected
+            if let index = macs.firstIndex(where: { $0.id == mac.id }), macs[index].lastHost != found.host {
+                macs[index].lastHost = found.host
+                persist()
+            }
+        case .unauthorized:
+            client = nil
+            connection = .offline(HostbarClient.ClientError.unauthorized.localizedDescription)
+        case .failed:
+            client = nil
+            connection = .offline("Check that Hostbar is running and \"Allow the iPhone app to connect\" is on. Away from home, turn on Tailscale on both devices.")
+        }
+    }
+
+    func refresh() async {
+        guard !refreshing, current != nil else { return }
+        refreshing = true
+        defer { refreshing = false }
+        guard let client else { await connect(); return }
+        do {
+            let list = try await client.decode(ProjectList.self, "list_projects", timeout: 5)
+            projects = list.projects
+            connection = .connected
+        } catch {
+            // The network may have changed (left home → Tailscale). Try all addresses again.
+            await connect()
+        }
+    }
+
+    func reloadIcons() { icons = [:] }
+
+    // MARK: Actions
+
+    func project(_ id: String) -> RemoteProject? { projects.first { $0.id == id } }
+
+    /// Calls a tool that returns the changed project and puts it into the list.
+    private func apply(_ tool: String, _ arguments: [String: any Sendable]) async {
+        guard let client else { errorMessage = "Not connected to your Mac."; return }
+        do {
+            let updated = try await client.decode(RemoteProject.self, tool, arguments)
+            if let index = projects.firstIndex(where: { $0.id == updated.id }) { projects[index] = updated }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func setOn(_ project: RemoteProject, _ on: Bool) async {
+        if let index = projects.firstIndex(where: { $0.id == project.id }) {
+            projects[index].mode = on ? (project.prefersSchedule ? "schedule" : "on") : "off"
+        }
+        await apply(on ? "start" : "stop", ["project": project.id])
+        try? await Task.sleep(for: .seconds(1.2))
+        await refresh()
+    }
+
+    func restart(_ project: RemoteProject) async {
+        await apply("restart", ["project": project.id])
+    }
+
+    func setUsesSchedule(_ project: RemoteProject, _ uses: Bool) async {
+        if uses && project.windows.isEmpty {
+            let weekdays: [String] = ["mon", "tue", "wed", "thu", "fri"]
+            let window: [String: any Sendable] = ["days": weekdays, "start": "08:00", "end": "20:00"]
+            await apply("set_schedule", ["project": project.id, "windows": [window], "activate": false])
+        }
+        await apply("update_project", ["project": project.id, "uses_schedule": uses])
+    }
+
+    func setSchedule(_ project: RemoteProject, _ windows: [RemoteProject.Window]) async {
+        let list: [[String: any Sendable]] = windows.map { ["days": $0.days, "start": $0.start, "end": $0.end] }
+        await apply("set_schedule", ["project": project.id, "windows": list, "activate": false])
+        if !windows.isEmpty, let fresh = self.project(project.id), !fresh.prefersSchedule {
+            await apply("update_project", ["project": project.id, "uses_schedule": true])
+        }
+    }
+
+    func logs(_ project: RemoteProject) async -> String? {
+        try? await client?.text("get_logs", ["project": project.id, "lines": 80])
+    }
+
+    func loadIcon(_ project: RemoteProject) async {
+        guard icons[project.id] == nil, let client else { return }
+        if let data = try? await client.icon(for: project.id), let image = UIImage(data: data) {
+            icons[project.id] = image
+        }
+    }
+
+    /// Address of a project's server as seen from this iPhone.
+    func url(for project: RemoteProject) -> URL? {
+        guard project.hasPort, let client else { return nil }
+        var c = URLComponents()
+        c.scheme = "http"
+        c.host = client.host
+        c.port = project.port
+        return c.url
+    }
+}
