@@ -5,6 +5,8 @@ struct ProjectDetailView: View {
     @Environment(RemoteStore.self) private var store
     @State private var logs = ""
     @State private var confirmRemove = false
+    @State private var editingPort = false
+    @State private var portText = ""
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -63,7 +65,19 @@ struct ProjectDetailView: View {
 
                 Section("Details") {
                     if project.hasPort {
-                        LabeledContent("Port", value: String(project.port))
+                        Button {
+                            portText = String(project.port)
+                            editingPort = true
+                        } label: {
+                            LabeledContent("Port") {
+                                HStack(spacing: 6) {
+                                    Text(String(project.port)).monospacedDigit()
+                                    Image(systemName: "pencil").font(.footnote)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                     if let command = project.command, !command.isEmpty {
                         LabeledContent("Command") {
@@ -106,6 +120,17 @@ struct ProjectDetailView: View {
                         }
                     }
                 }
+            }
+            .alert("Port", isPresented: $editingPort) {
+                TextField("Port", text: $portText).keyboardType(.numberPad)
+                Button("Cancel", role: .cancel) {}
+                Button("Save") {
+                    if let port = Int(portText), port != project.port {
+                        Task { await store.setPort(project, port) }
+                    }
+                }
+            } message: {
+                Text(project.isOn ? "Between 1024 and 65535. The server restarts on the new port." : "Between 1024 and 65535.")
             }
             .alert("Remove \(project.name)?", isPresented: $confirmRemove) {
                 Button("Cancel", role: .cancel) {}

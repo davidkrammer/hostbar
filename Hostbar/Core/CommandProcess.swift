@@ -15,7 +15,12 @@ nonisolated final class CommandProcess: @unchecked Sendable {
          onExit: @escaping @Sendable (Int32) -> Void) {
         self.onOutput = onOutput
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        process.arguments = ["-c", "exec \(command)"]
+        // A Node project whose packages were never installed (fresh clone): install them first.
+        if let install = ProjectDetection.missingPackagesInstall(folder: folder) {
+            process.arguments = ["-c", "echo 'Installing packages with \(install)…' && \(install) && exec \(command)"]
+        } else {
+            process.arguments = ["-c", "exec \(command)"]
+        }
         process.currentDirectoryURL = folder
         var env = ProcessInfo.processInfo.environment
         if let port {

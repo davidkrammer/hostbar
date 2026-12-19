@@ -83,7 +83,11 @@ final class DetectionTests: XCTestCase {
     private func folder(_ files: [String: String]) throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        for (name, text) in files { try text.write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8) }
+        for (name, text) in files {
+            let file = dir.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try text.write(to: file, atomically: true, encoding: .utf8)
+        }
         return dir
     }
 
@@ -103,6 +107,24 @@ final class DetectionTests: XCTestCase {
     func testNextWithNpm() throws {
         let r = ProjectDetection.detect(folder: try folder(["package.json": #"{"scripts":{"dev":"next dev","start":"next start"}}"#]))
         XCTAssertEqual(r.command, "npm run dev -- -p $PORT")
+    }
+
+    func testProjectPortFromScript() throws {
+        let r = ProjectDetection.detect(folder: try folder(["package.json": #"{"scripts":{"dev":"next dev -p 5173"}}"#]))
+        XCTAssertEqual(r.port, 5173)
+        XCTAssertEqual(ProjectDetection.detect(folder: try folder(["package.json": #"{"scripts":{"dev":"next dev"}}"#])).port, 3000)
+        XCTAssertEqual(ProjectDetection.detect(folder: try folder(["package.json": #"{"scripts":{"dev":"vite"}}"#])).port, 5173)
+        XCTAssertEqual(ProjectDetection.detect(folder: try folder(["index.html": ""])).port, 8080)
+        XCTAssertEqual(ProjectDetection.portIn("PORT=3001 node server.js"), 3001)
+        XCTAssertEqual(ProjectDetection.portIn("vite --port=4000 --host"), 4000)
+    }
+
+    func testInstallsMissingPackages() throws {
+        let pkg = #"{"scripts":{"dev":"next dev"},"dependencies":{"next":"16.0.0"}}"#
+        XCTAssertEqual(ProjectDetection.missingPackagesInstall(folder: try folder(["package.json": pkg, "package-lock.json": "{}"])), "npm ci")
+        XCTAssertEqual(ProjectDetection.missingPackagesInstall(folder: try folder(["package.json": pkg, "pnpm-lock.yaml": ""])), "pnpm install --frozen-lockfile")
+        XCTAssertNil(ProjectDetection.missingPackagesInstall(folder: try folder(["package.json": pkg, "node_modules/.keep": ""])))
+        XCTAssertNil(ProjectDetection.missingPackagesInstall(folder: try folder(["package.json": #"{"scripts":{"start":"node a.js"}}"#])))
     }
 
     func testPlainNodeStart() throws {

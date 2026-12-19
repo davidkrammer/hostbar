@@ -34,6 +34,8 @@ private struct BrowseView: View {
     @State private var result: BrowseResult?
     @State private var errorMessage: String?
     @State private var adding: String?
+    @State private var portText = ""
+    @State private var addError: String?
 
     var body: some View {
         List {
@@ -55,6 +57,12 @@ private struct BrowseView: View {
         .navigationBarTitleDisplayMode(.inline)
         .disabled(adding != nil)
         .task(id: path) { await load() }
+        // The list's alert can't show over this sheet.
+        .alert("Couldn't add it", isPresented: Binding(get: { addError != nil }, set: { if !$0 { addError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(addError ?? "")
+        }
     }
 
     private func placesSection(_ places: [BrowseResult.Place]) -> some View {
@@ -75,7 +83,7 @@ private struct BrowseView: View {
         if let folder = result.path, folder != "/Applications", result.parent != nil {
             Section {
                 Button {
-                    Task { await add(folder) }
+                    Task { await add(folder, port: Int(portText) ?? result.port) }
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: result.added == true ? "checkmark.circle.fill" : "plus.circle.fill")
@@ -93,6 +101,19 @@ private struct BrowseView: View {
                     }
                 }
                 .disabled(result.added == true)
+                if result.added != true, let port = result.port, port > 0 {
+                    LabeledContent("Port") {
+                        TextField(String(port), text: $portText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .monospacedDigit()
+                            .frame(maxWidth: 120)
+                    }
+                }
+            } footer: {
+                if result.added != true, let port = result.port, port > 0 {
+                    Text("The project's own port, or the next free one. Change it if you like.")
+                }
             }
         }
         let apps = entries.filter(\.isApp)
@@ -161,20 +182,21 @@ private struct BrowseView: View {
     private func load() async {
         do {
             result = try await store.browse(path)
+            if let port = result?.port, port > 0 { portText = String(port) }
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    private func add(_ path: String) async {
+    private func add(_ path: String, port: Int? = nil) async {
         adding = path
         defer { adding = nil }
         do {
-            let project = try await store.add(path: path)
+            let project = try await store.add(path: path, port: port.flatMap { $0 > 0 ? $0 : nil })
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             onAdded(project)
         } catch {
-            store.errorMessage = error.localizedDescription
+            addError = error.localizedDescription
         }
     }
 }

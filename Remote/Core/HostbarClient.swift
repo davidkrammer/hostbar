@@ -90,6 +90,8 @@ nonisolated struct BrowseResult: Decodable, Sendable {
     var parent: String?
     var added: Bool?
     var detected: String?
+    /// Suggested port for a web server folder: its own port, or the next free one. 0 = no port.
+    var port: Int?
     var entries: [Entry]?
 }
 

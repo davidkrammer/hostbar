@@ -200,6 +200,10 @@ final class RemoteStore {
         }
     }
 
+    func setPort(_ project: RemoteProject, _ port: Int) async {
+        await apply("update_project", ["project": project.id, "port": port])
+    }
+
     func restart(_ project: RemoteProject) async {
         await apply("restart", ["project": project.id])
     }
@@ -242,9 +246,11 @@ final class RemoteStore {
     }
 
     /// Adds a folder or app on the Mac (switched off) and returns it.
-    func add(path: String) async throws -> RemoteProject {
+    func add(path: String, port: Int? = nil) async throws -> RemoteProject {
         guard let client else { throw HostbarClient.ClientError.server("Not connected to your Mac.") }
-        let project = try await client.decode(RemoteProject.self, "add_project", ["path": path])
+        var arguments: [String: any Sendable] = ["path": path]
+        if let port { arguments["port"] = port }
+        let project = try await client.decode(RemoteProject.self, "add_project", arguments)
         if !projects.contains(where: { $0.id == project.id }) { projects.append(project) }
         return project
     }

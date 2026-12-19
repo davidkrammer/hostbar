@@ -17,7 +17,7 @@ enum AgentTools {
         tool("add_project", "Add a folder or a Mac app (.app path). Folders are detected: package.json dev/start script → command (npm/pnpm/yarn/bun with PORT), server.py/app.py → python3, otherwise a website Hostbar serves itself. Any other command (bot, worker, script) works too: pass kind 'command' and the command; set port 0 if it isn't a web server.", [
             "path": ["type": "string", "description": "Absolute folder or .app path (~ allowed)"],
             "name": ["type": "string"],
-            "port": ["type": "integer", "description": "Default: next free port from 8080 for web servers; 0 = none"],
+            "port": ["type": "integer", "description": "Default: the project's own port (from its scripts, or the framework's usual one: Next 3000, Vite 5173), the next free one if taken; 0 = none"],
             "kind": ["type": "string", "enum": ["site", "command", "app"]],
             "command": ["type": "string", "description": "For kind 'command'; runs in the folder with your shell's PATH, gets PORT/HOST when it has a port"],
             "mode": ["type": "string", "enum": ["off", "on", "schedule"], "description": "Default off"],
@@ -218,6 +218,7 @@ enum AgentTools {
         let detected = ProjectDetection.detect(folder: url)
         let summary = detected.kind == .site ? "Website" : detected.command
         var info: [String: Any] = [
+            "port": detected.isWebServer ? AppModel.shared.nextFreePort(from: detected.port) : 0,
             "path": path,
             "name": path == home ? "Home" : url.lastPathComponent,
             "added": added.contains(path),

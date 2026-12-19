@@ -165,7 +165,7 @@ final class AppModel {
                 name: name ?? url.lastPathComponent,
                 path: path,
                 kind: kind,
-                port: wantsPort ? (port ?? nextFreePort()) : 0,
+                port: wantsPort ? (port ?? nextFreePort(from: detected.port)) : 0,
                 command: kind == .command ? command : "",
                 mode: mode
             )
