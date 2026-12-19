@@ -20,6 +20,8 @@ Download the **.zip** from the [latest release](https://github.com/davidkrammer/
 
 Hostbar lives in the menu bar (the **H** at the top of the screen); it has no Dock icon. Open it again from Applications to show its window.
 
+Hostbar keeps itself up to date with [Sparkle](https://sparkle-project.org): it checks for a new version once a day and installs it when you agree. Every update is signed, so only real Hostbar releases are accepted. Settings › General has **Check for Updates…** and a switch to turn automatic checks off. (Version 0.1.0 has no updater; if you have it, download the latest version once by hand.)
+
 ## What it does
 
 - **Drop a folder or an app in** (or click +). Hostbar looks at it and picks how to run it:
@@ -122,7 +124,7 @@ On first use macOS asks once for **Local Network** access. Hostbar needs it to r
 
 ## Privacy
 
-Hostbar has no account, no analytics and no update check. It talks only to the projects you add, the proxy targets you set, the agents you connect on your own Mac, and the iPhones you pair. The iPhone app talks only to your paired Macs.
+Hostbar has no account and no analytics. It talks only to the projects you add, the proxy targets you set, the agents you connect on your own Mac, the iPhones you pair, and GitHub to look for updates (once a day, unless you turn it off; no system information is sent). The iPhone app talks only to your paired Macs.
 
 ## Support
 
@@ -136,6 +138,8 @@ xcodebuild -project Hostbar.xcodeproj -scheme Hostbar test
 ```
 
 Layout: `Hostbar/App` (entry point), `Hostbar/Core` (projects, HTTP server, static/proxy handler, command runner, app launcher, scheduler, MCP), `Hostbar/Design` (icons, shared views), `Hostbar/Features/{Projects,MenuBar,Settings}`, `Hostbar/AppIcon.icon` (Icon Composer, shared by both apps), `Remote` (iPhone app), `cli/hostbar`, `Tests`.
+
+**Releasing** (maintainer): bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml` (Sparkle compares the build number), archive in Xcode, distribute with **Direct Distribution** and export the notarized app. Then zip it with `ditto -c -k --sequesterRsrc --keepParent Hostbar.app Hostbar-X.Y.Z.zip`, run `scripts/make-appcast.sh Hostbar-X.Y.Z.zip [notes.html]` (signs the zip with the update key from the Keychain and writes `appcast.xml`), and attach both files to a GitHub release tagged `vX.Y.Z`. The app reads `releases/latest/download/appcast.xml`.
 
 Hostbar is not sandboxed on purpose: the macOS App Sandbox doesn't allow starting `node`, `python3` or other programs, which is most of what Hostbar is for. That's also why it isn't in the Mac App Store.
 
