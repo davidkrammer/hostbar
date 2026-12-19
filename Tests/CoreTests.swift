@@ -177,6 +177,21 @@ final class DetectionTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 3, "https to the http port hung")
     }
 
+    /// Restarting a project stops its server and starts a new one on the same port right away.
+    func testStoppedServerFreesPortAtOnce() async throws {
+        let port = 49_000 + Int.random(in: 0..<900)
+        let first = try HTTPServer(port: port, loopbackOnly: false) { _ in .text(200, "one") }
+        try await first.start()
+        _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(port)/")!)   // leaves a closed connection behind
+        first.stop()
+        XCTAssertTrue(NetworkInfo.isPortFree(port))
+        let second = try HTTPServer(port: port, loopbackOnly: false) { _ in .text(200, "two") }
+        try await second.start()
+        defer { second.stop() }
+        let (data, _) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(port)/")!)
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "two")
+    }
+
     func testLoopbackOnlyServerAndPortInUse() async throws {
         let port = 49_900 + Int.random(in: 0..<90)
         let server = try HTTPServer(port: port, loopbackOnly: true) { _ in .text(200, "ok") }

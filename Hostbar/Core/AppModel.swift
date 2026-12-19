@@ -371,14 +371,15 @@ final class AppModel {
                         self.markRunning(id, "Serving \(p.path) on port \(p.port)")
                     } catch {
                         guard self.sites[id] === server else { return }
-                        self.fail(id, error.localizedDescription)
+                        let busy: Bool = if case HTTPServerError.portInUse = error { true } else { false }
+                        self.fail(id, error.localizedDescription, quickRetry: busy)
                     }
                 }
             } catch {
                 fail(id, error.localizedDescription)
             }
         case .command:
-            if p.hasPort && !NetworkInfo.isPortFree(p.port) { fail(id, "Port \(p.port) is already in use"); return }
+            if p.hasPort && !NetworkInfo.isPortFree(p.port) { fail(id, "Port \(p.port) is already in use", quickRetry: true); return }
             let process = CommandProcess(command: p.command, folder: p.folderURL, port: p.hasPort ? p.port : nil) { line in
                 Task { @MainActor in AppModel.shared.appendLog(id, line) }
             } onExit: { code in
@@ -398,6 +399,7 @@ final class AppModel {
     }
 
     private func markRunning(_ id: UUID, _ message: String) {
+        runtime[id]?.quickRetries = 0
         runtime[id]?.state = .running
         runtime[id]?.startedAt = Date()
         runtime[id]?.nextRetry = nil
@@ -405,11 +407,17 @@ final class AppModel {
     }
 
     /// `retry: false` waits for Restart (or off and on) instead of trying again every 20 s.
-    private func fail(_ id: UUID, _ message: String, retry: Bool = true) {
+    private func fail(_ id: UUID, _ message: String, retry: Bool = true, quickRetry: Bool = false) {
         stopServer(id)
+        // A port that is still held by the instance we just stopped frees up within seconds.
+        var seconds = 20
+        if quickRetry, (runtime[id]?.quickRetries ?? 0) < 5 {
+            runtime[id]?.quickRetries += 1
+            seconds = 3
+        }
         runtime[id]?.state = .failed(message)
-        runtime[id]?.nextRetry = retry ? Date().addingTimeInterval(20) : .distantFuture
-        appendLog(id, "Error: \(message)" + (retry ? " (trying again in 20 s)" : ". Fix it, then press Restart."))
+        runtime[id]?.nextRetry = retry ? Date().addingTimeInterval(TimeInterval(seconds)) : .distantFuture
+        appendLog(id, "Error: \(message)" + (retry ? " (trying again in \(seconds) s)" : ". Fix it, then press Restart."))
     }
 
     private func commandExited(_ id: UUID, code: Int32) {
@@ -520,12 +528,17 @@ final class AppModel {
 
     // MARK: Logs
 
+    static let maxLogLines = 500
+
     func appendLog(_ id: UUID, _ line: String, countsAsRequest: Bool = false) {
-        guard runtime[id] != nil else { return }
+        // Copy, change, write back once. Reading `runtime` inside a mutation of it
+        // (e.g. trimming with runtime[id]!.logs.count as the argument) is an exclusivity violation.
+        guard var rt = runtime[id] else { return }
         let stamp = Date().formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
-        runtime[id]?.logs.append("\(stamp)  \(line)")
-        if runtime[id]!.logs.count > 500 { runtime[id]?.logs.removeFirst(runtime[id]!.logs.count - 500) }
-        if countsAsRequest { runtime[id]?.requestCount += 1 }
+        rt.logs.append("\(stamp)  \(line)")
+        if rt.logs.count > Self.maxLogLines { rt.logs.removeFirst(rt.logs.count - Self.maxLogLines) }
+        if countsAsRequest { rt.requestCount += 1 }
+        runtime[id] = rt
     }
 
     // MARK: Control server (agents, CLI, iPhone app)

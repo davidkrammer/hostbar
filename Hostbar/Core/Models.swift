@@ -109,4 +109,5 @@ nonisolated struct ProjectRuntime: Sendable {
     var logs: [String] = []
     var nextRetry: Date?
     var requestCount = 0
+    var quickRetries = 0
 }

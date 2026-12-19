@@ -74,6 +74,7 @@ nonisolated final class HTTPServer: @unchecked Sendable {
     private let queue: DispatchQueue
     private let lock = NSLock()
     private var source: DispatchSourceRead?
+    private let closed = DispatchSemaphore(value: 0)
     private let maxBody = 20 * 1024 * 1024
 
     init(port: Int, loopbackOnly: Bool, handler: @escaping Handler) throws {
@@ -89,7 +90,8 @@ nonisolated final class HTTPServer: @unchecked Sendable {
         let fd = try Self.listenSocket(port: port, loopbackOnly: loopbackOnly)
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
         source.setEventHandler { [weak self] in self?.acceptPending(fd) }
-        source.setCancelHandler { close(fd) }
+        let closed = closed
+        source.setCancelHandler { close(fd); closed.signal() }
         lock.withLock { self.source = source }
         source.resume()
     }
@@ -100,7 +102,10 @@ nonisolated final class HTTPServer: @unchecked Sendable {
             self.source = nil
             return current
         }
-        source?.cancel()
+        guard let source else { return }
+        source.cancel()
+        // Wait (briefly) until the listening socket is closed, so a restart can bind the port at once.
+        _ = closed.wait(timeout: .now() + 1)
     }
 
     /// IPv6 socket that also takes IPv4 (all interfaces), or IPv4 loopback only.
