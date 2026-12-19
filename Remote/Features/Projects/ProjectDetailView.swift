@@ -14,16 +14,18 @@ struct ProjectDetailView: View {
             List {
                 header(project)
 
-                if project.state == "running", let url = store.url(for: project) {
+                let addresses = store.addresses(for: project)
+                if project.state == "running", !addresses.isEmpty {
                     Section {
-                        Link(destination: url) {
-                            Label("Open in Safari", systemImage: "safari")
+                        ForEach(addresses, id: \.self) { address in
+                            AddressRow(address: address)
                         }
-                        ShareLink(item: url) {
-                            Label("Share Link", systemImage: "square.and.arrow.up")
-                        }
+                    } header: {
+                        Text("Open in Safari")
                     } footer: {
-                        Text(url.absoluteString).font(.footnote.monospaced())
+                        Text(addresses.contains { $0.title == "Tailscale" }
+                             ? "Name and IP address work on your home network, Tailscale works anywhere."
+                             : "Tap to open, touch and hold to copy.")
                     }
                 }
 
@@ -197,5 +199,50 @@ enum ScheduleText {
         if set == ["mon", "tue", "wed", "thu", "fri"] { return "Mon–Fri" }
         if set == ["sat", "sun"] { return "Weekend" }
         return order.filter(set.contains).map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: ", ")
+    }
+}
+
+/// One way to reach the project: tap opens Safari, the button shares, touch and hold copies.
+private struct AddressRow: View {
+    let address: ProjectAddress
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Link(destination: address.url) {
+                HStack(spacing: 12) {
+                    Image(systemName: "safari")
+                        .font(.title3)
+                        .frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(address.display)
+                            .font(.callout.monospaced())
+                            .foregroundStyle(Color.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Text(address.title)
+                            .font(.caption)
+                            .foregroundStyle(Color.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Open \(address.display) in Safari")
+            .accessibilityHint(address.title)
+
+            ShareLink(item: address.url) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.body)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Share \(address.display)")
+        }
+        .buttonStyle(.borderless)
+        .contextMenu {
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.url = address.url }
+            ShareLink(item: address.url)
+            Link(destination: address.url) { Label("Open in Safari", systemImage: "safari") }
+        }
     }
 }

@@ -20,9 +20,11 @@ nonisolated struct RemoteProject: Decodable, Identifiable, Hashable, Sendable {
     var command: String?
     var error: String?
     var uptimeSeconds: Int?
+    /// Addresses on the Mac: localhost, LAN IPs, the .local name, Tailscale.
+    var urls: [String]?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, path, kind, port, mode, state, schedule, command, error
+        case id, name, path, kind, port, mode, state, schedule, command, error, urls
         case usesSchedule = "uses_schedule"
         case uptimeSeconds = "uptime_seconds"
     }

@@ -268,6 +268,25 @@ final class RemoteStore {
     }
 
     /// Address of a project's server as seen from this iPhone.
+    /// Where the project can be opened from the phone: the Mac's .local name, its IP, and Tailscale if it has it.
+    func addresses(for project: RemoteProject) -> [ProjectAddress] {
+        let urls = (project.urls ?? []).compactMap(URL.init(string:))
+        var list: [ProjectAddress] = []
+        if let url = urls.first(where: { $0.host?.hasSuffix(".local") == true }) {
+            list.append(ProjectAddress(title: "Name", url: url))
+        }
+        if let url = urls.first(where: { ProjectAddress.isLANAddress($0.host ?? "") }) {
+            list.append(ProjectAddress(title: "IP address", url: url))
+        }
+        if let url = urls.first(where: { ProjectAddress.isTailscaleAddress($0.host ?? "") }) {
+            list.append(ProjectAddress(title: "Tailscale", url: url))
+        }
+        if list.isEmpty, let url = url(for: project) {
+            list.append(ProjectAddress(title: "Address", url: url))
+        }
+        return list
+    }
+
     func url(for project: RemoteProject) -> URL? {
         guard project.hasPort, let client else { return nil }
         var c = URLComponents()
@@ -275,5 +294,31 @@ final class RemoteStore {
         c.host = client.host
         c.port = project.port
         return c.url
+    }
+}
+
+nonisolated struct ProjectAddress: Hashable, Sendable {
+    var title: String
+    var url: URL
+
+    /// "David-Mac.local:8080", without the scheme.
+    var display: String {
+        guard let host = url.host else { return url.absoluteString }
+        return url.port.map { "\(host):\($0)" } ?? host
+    }
+
+    static func ipv4(_ host: String) -> [Int]? {
+        let parts = host.split(separator: ".").compactMap { Int($0) }
+        return parts.count == 4 && host.split(separator: ".").count == 4 ? parts : nil
+    }
+
+    static func isTailscaleAddress(_ host: String) -> Bool {
+        guard let p = ipv4(host) else { return false }
+        return p[0] == 100 && (64...127).contains(p[1])
+    }
+
+    static func isLANAddress(_ host: String) -> Bool {
+        guard let p = ipv4(host) else { return false }
+        return p[0] == 10 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && (16...31).contains(p[1]))
     }
 }
