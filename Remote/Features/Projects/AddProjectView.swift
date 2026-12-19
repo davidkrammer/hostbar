@@ -36,6 +36,7 @@ private struct BrowseView: View {
     @State private var adding: String?
     @State private var portText = ""
     @State private var addError: String?
+    @FocusState private var portFocused: Bool
 
     var body: some View {
         List {
@@ -102,13 +103,18 @@ private struct BrowseView: View {
                 }
                 .disabled(result.added == true)
                 if result.added != true, let port = result.port, port > 0 {
-                    LabeledContent("Port") {
-                        TextField(String(port), text: $portText)
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                            .monospacedDigit()
-                            .frame(maxWidth: 120)
-                    }
+                    // The whole row edits the port, not just the number.
+                    TextField("Port", text: $portText, prompt: Text(String(port)))
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .monospacedDigit()
+                        .focused($portFocused)
+                        .padding(.leading, 60)
+                        .overlay(alignment: .leading) {
+                            Text("Port").allowsHitTesting(false)
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { portFocused = true }
                 }
             } footer: {
                 if result.added != true, let port = result.port, port > 0 {

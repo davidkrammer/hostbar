@@ -16,8 +16,10 @@ nonisolated final class CommandProcess: @unchecked Sendable {
         self.onOutput = onOutput
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
         // A Node project whose packages were never installed (fresh clone): install them first.
+        // sharp (Next.js images) would otherwise try to compile against a Homebrew libvips and fail.
+        // If the install fails, exit with `installFailed` so Hostbar doesn't retry it every 20 s.
         if let install = ProjectDetection.missingPackagesInstall(folder: folder) {
-            process.arguments = ["-c", "echo 'Installing packages with \(install)…' && \(install) && exec \(command)"]
+            process.arguments = ["-c", "echo 'Installing packages with \(install)…' && { SHARP_IGNORE_GLOBAL_LIBVIPS=1 \(install) || exit \(Self.installFailed); } && exec \(command)"]
         } else {
             process.arguments = ["-c", "exec \(command)"]
         }
@@ -41,6 +43,9 @@ nonisolated final class CommandProcess: @unchecked Sendable {
             self.consume(String(decoding: data, as: UTF8.self))
         }
     }
+
+    /// Exit code when installing the project's packages failed.
+    static let installFailed: Int32 = 86
 
     var isRunning: Bool { process.isRunning }
     var pid: Int32 { process.processIdentifier }

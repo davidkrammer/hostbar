@@ -404,11 +404,12 @@ final class AppModel {
         appendLog(id, message)
     }
 
-    private func fail(_ id: UUID, _ message: String) {
+    /// `retry: false` waits for Restart (or off and on) instead of trying again every 20 s.
+    private func fail(_ id: UUID, _ message: String, retry: Bool = true) {
         stopServer(id)
         runtime[id]?.state = .failed(message)
-        runtime[id]?.nextRetry = Date().addingTimeInterval(20)
-        appendLog(id, "Error: \(message) (trying again in 20 s)")
+        runtime[id]?.nextRetry = retry ? Date().addingTimeInterval(20) : .distantFuture
+        appendLog(id, "Error: \(message)" + (retry ? " (trying again in 20 s)" : ". Fix it, then press Restart."))
     }
 
     private func commandExited(_ id: UUID, code: Int32) {
@@ -416,6 +417,11 @@ final class AppModel {
         commands[id] = nil
         liveConfig[id] = nil
         guard let p = project(id), shouldRun(p) else { return }
+        if code == CommandProcess.installFailed {
+            // Retrying won't help until something changes; Restart (or off and on) tries again.
+            fail(id, "Installing packages failed (see the log above)", retry: false)
+            return
+        }
         fail(id, code == 0 ? "Finished" : "Exited with code \(code)")
     }
 

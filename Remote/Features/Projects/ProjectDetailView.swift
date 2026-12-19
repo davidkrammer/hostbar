@@ -78,6 +78,8 @@ struct ProjectDetailView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Port \(project.port)")
+                        .accessibilityHint("Change the port")
                     }
                     if let command = project.command, !command.isEmpty {
                         LabeledContent("Command") {
