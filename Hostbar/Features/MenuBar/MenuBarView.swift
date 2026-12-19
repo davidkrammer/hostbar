@@ -40,6 +40,20 @@ struct MenuBarView: View {
                 .frame(height: min(CGFloat(model.projects.count) * 46 + 12, 460))
             }
 
+            if let version = Updater.shared.availableVersion {
+                Divider()
+                Button {
+                    Updater.shared.checkForUpdates()
+                } label: {
+                    Label("Hostbar \(version) is available", systemImage: "arrow.down.circle.fill")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.borderless)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+            }
+
             Divider()
 
             HStack {

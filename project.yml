@@ -3,6 +3,10 @@ options:
   bundleIdPrefix: at.strics
   deploymentTarget:
     macOS: '26.0'
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.11.0
 settings:
   base:
     SWIFT_VERSION: '6.0'
@@ -13,21 +17,24 @@ settings:
     CODE_SIGN_IDENTITY: '-'
     ENABLE_HARDENED_RUNTIME: YES
     GENERATE_INFOPLIST_FILE: YES
-    MARKETING_VERSION: '0.1.0'
-    CURRENT_PROJECT_VERSION: '1'
+    MARKETING_VERSION: '0.1.1'
+    CURRENT_PROJECT_VERSION: '2'
 targets:
   Hostbar:
     type: application
     platform: macOS
+    dependencies:
+      - package: Sparkle
     sources:
       - path: Hostbar
-        excludes: [AppIcon.icon]
+        excludes: [AppIcon.icon, Info.plist]
       - path: Hostbar/AppIcon.icon
         type: file
         buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: at.strics.Hostbar
+        INFOPLIST_FILE: Hostbar/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_APP_SANDBOX: NO

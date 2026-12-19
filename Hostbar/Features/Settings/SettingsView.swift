@@ -17,6 +17,8 @@ struct SettingsView: View {
 
 private struct GeneralSettings: View {
     @Environment(AppModel.self) private var model
+    private let updater = Updater.shared
+    private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
 
     var body: some View {
         Form {
@@ -26,6 +28,17 @@ private struct GeneralSettings: View {
             ))
             Text("Everything that is switched on starts again when Hostbar opens. Closing the window keeps it all running from the menu bar. Quitting Hostbar stops its servers and commands; Mac apps keep running.")
                 .font(.callout).foregroundStyle(.secondary)
+
+            Section("Updates") {
+                Toggle("Check for updates automatically", isOn: Binding(
+                    get: { updater.automaticallyChecks },
+                    set: { updater.setAutomaticallyChecks($0) }
+                ))
+                LabeledContent("Version \(Self.version)") {
+                    Button("Check for Updates…") { updater.checkForUpdates() }
+                        .disabled(!updater.canCheck)
+                }
+            }
         }
         .formStyle(.grouped)
     }
