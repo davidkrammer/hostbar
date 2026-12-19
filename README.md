@@ -25,7 +25,7 @@ Hostbar keeps itself up to date with [Sparkle](https://sparkle-project.org): it 
 ## What it does
 
 - **Drop a folder or an app in** (or click +). Hostbar looks at it and picks how to run it:
-  - `package.json` with a `dev` or `start` script → runs it with npm, pnpm, yarn or bun. Vite and Astro get `--port $PORT --host`, Next.js gets `-p $PORT`, everything else reads `PORT`.
+  - `package.json` with a `dev` or `start` script → runs it with npm, pnpm, yarn or bun. Vite and Astro get `--port $PORT --host`, Next.js gets `-p $PORT`, everything else reads `PORT`. A fresh clone without `node_modules` gets its packages installed (`npm ci`, `pnpm install`, `yarn install` or `bun install`) before the first start.
   - `server.py`, `app.py`, `main.py` or Django's `manage.py` → runs it with Python.
   - Anything else (HTML, JS, CSS, images) → Hostbar serves the folder itself, no extra tools needed.
   - A Mac app (`.app`) → Hostbar opens it, opens it again if it quits, and quits it when you switch it off or its schedule ends.
@@ -33,7 +33,7 @@ Hostbar keeps itself up to date with [Sparkle](https://sparkle-project.org): it 
   You can always change the command, and any command works: a bot, a worker, `docker compose up`, a shell script. Commands run in the project folder with your Terminal's `PATH`, so `node`, `python3`, `bun`, `uv` and Homebrew tools are found.
 - **Icons.** Every project shows its own icon: the app's icon, the site's favicon or logo, an Xcode project's app icon, or a symbol for its type. Drop any image on the icon to change it.
 - **Always runs from your folder.** Edit a file and the next page load shows it: static folders are read fresh on every request, and dev servers reload as usual. That's what makes it work well with coding agents: they edit the project, the server keeps up.
-- **Ports.** One port per server, checked for conflicts before it's used. Scripts and apps don't need one. Servers get `PORT` and `HOST=0.0.0.0`, and `$PORT` works in the command.
+- **Ports.** One port per server, checked for conflicts before it's used. A new project gets its own port: the one in its scripts, or the framework's usual one (Next.js 3000, Vite 5173, Astro 4321, Python 8000), or the next free one if that's taken. Scripts and apps don't need one. Servers get `PORT` and `HOST=0.0.0.0`, and `$PORT` works in the command.
 - **On, off, always or on a schedule.** Everything that's switched on starts again whenever Hostbar opens (optionally at login) and after a crash. Schedules use weekly time windows like "Mon–Fri 07:00–22:00"; a window can run past midnight.
 - **Open it anywhere on your network.** Every project shows its localhost, LAN IP and `.local` addresses, plus a QR code to open it on your phone.
 - **Proxy routes** for static projects: `/api` → `http://192.168.1.50:8080` lets a page talk to another device or API through Hostbar, without CORS problems. Handy for dashboards that read a smart-home device, a solar inverter or a local API.
