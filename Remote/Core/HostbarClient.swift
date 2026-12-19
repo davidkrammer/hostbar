@@ -66,6 +66,8 @@ nonisolated struct RemoteProject: Decodable, Identifiable, Hashable, Sendable {
 
 nonisolated struct ProjectList: Decodable, Sendable {
     var projects: [RemoteProject]
+    /// The Mac's current addresses (Hostbar 0.1.3+).
+    var hosts: [String]?
 }
 
 /// Reply of the Mac's `browse` tool: suggested places, or one folder's contents.

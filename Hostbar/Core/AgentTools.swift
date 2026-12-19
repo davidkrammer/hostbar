@@ -69,7 +69,8 @@ enum AgentTools {
         let model = AppModel.shared
         switch name {
         case "list_projects":
-            return ["projects": model.projects.map(describe)]
+            // "hosts" lets the iPhone app pick up addresses added since pairing (new LAN IP, Tailscale).
+            return ["projects": model.projects.map(describe), "hosts": model.pairingHosts]
 
         case "add_project":
             guard let raw = args["path"] as? String else { throw HostbarError.invalid("path is required") }

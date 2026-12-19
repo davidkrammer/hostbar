@@ -142,4 +142,54 @@ final class DetectionTests: XCTestCase {
         let r = ProjectDetection.detect(folder: try folder(["server.py": "", "index.html": ""]))
         XCTAssertEqual(r.kind, .site)
     }
+
+    /// The server answers on loopback and on every other address of this Mac (LAN, Tailscale).
+    func testServerAnswersOnAllAddresses() async throws {
+        let port = 49_000 + Int.random(in: 0..<900)
+        let server = try HTTPServer(port: port, loopbackOnly: false) { request in .text(200, "hi \(request.path)") }
+        try await server.start()
+        defer { server.stop() }
+        var hosts = ["127.0.0.1", "[::1]"]
+        hosts += NetworkInfo.lanAddresses() + NetworkInfo.tailscaleAddresses()
+        for host in hosts {
+            let (data, response) = try await URLSession.shared.data(from: URL(string: "http://\(host):\(port)/x")!)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, host)
+            XCTAssertEqual(String(decoding: data, as: UTF8.self), "hi /x", host)
+        }
+    }
+
+    /// Safari tries https:// on the same port first. The server must refuse that at once, not leave it hanging,
+    /// so the browser falls back to http:// instead of loading forever.
+    func testRejectsNonHTTPRightAway() async throws {
+        let tlsHello = Data([0x16, 0x03, 0x01, 0x02, 0x00, 0x01, 0x00, 0x01, 0xfc, 0x03, 0x03])
+        guard case .invalid = HTTPServer.parse(tlsHello, remote: "x", maxBody: 1024) else { return XCTFail("TLS hello not rejected") }
+        guard case .incomplete = HTTPServer.parse(Data("GE".utf8), remote: "x", maxBody: 1024) else { return XCTFail("partial GET rejected") }
+        guard case .incomplete = HTTPServer.parse(Data("GET /x HTTP/1.1\r\n".utf8), remote: "x", maxBody: 1024) else { return XCTFail("GET line rejected") }
+
+        let port = 49_000 + Int.random(in: 0..<900)
+        let server = try HTTPServer(port: port, loopbackOnly: true) { _ in .text(200, "ok") }
+        try await server.start()
+        defer { server.stop() }
+        var request = URLRequest(url: URL(string: "https://127.0.0.1:\(port)/")!)
+        request.timeoutInterval = 10
+        let started = Date()
+        _ = try? await URLSession.shared.data(for: request)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 3, "https to the http port hung")
+    }
+
+    func testLoopbackOnlyServerAndPortInUse() async throws {
+        let port = 49_900 + Int.random(in: 0..<90)
+        let server = try HTTPServer(port: port, loopbackOnly: true) { _ in .text(200, "ok") }
+        try await server.start()
+        defer { server.stop() }
+        let (data, _) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(port)/")!)
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "ok")
+        let second = try HTTPServer(port: port, loopbackOnly: true) { _ in .text(200, "no") }
+        do {
+            try await second.start()
+            XCTFail("second server on the same port started")
+        } catch HTTPServerError.portInUse(let p) {
+            XCTAssertEqual(p, port)
+        }
+    }
 }

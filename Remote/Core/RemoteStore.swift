@@ -158,6 +158,11 @@ final class RemoteStore {
             let list = try await client.decode(ProjectList.self, "list_projects", timeout: 5)
             projects = list.projects
             connection = .connected
+            if let hosts = list.hosts, !hosts.isEmpty, let index = macs.firstIndex(where: { $0.id == currentID }),
+               macs[index].hosts != hosts {
+                macs[index].hosts = hosts
+                persist()
+            }
         } catch {
             // The network may have changed (left home → Tailscale). Try all addresses again.
             await connect()
