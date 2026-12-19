@@ -18,3 +18,6 @@ build/
 __pycache__/
 *.pyc
 result*.json
+
+# Local signing override
+project.local.yml

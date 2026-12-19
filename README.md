@@ -6,12 +6,19 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/davidkrammer/hostbar/releases/latest"><b>Download for Mac</b></a> ·
   <a href="#build-and-install">Build and install</a> ·
   <a href="#iphone-app">iPhone app</a> ·
   <a href="#ai-agents-mcp">AI agents (MCP)</a> ·
   <a href="#command-line">Command line</a> ·
   <a href="#support">Donate</a>
 </p>
+
+## Download
+
+Download the **.zip** from the [latest release](https://github.com/davidkrammer/hostbar/releases/latest), unzip it and move **Hostbar** to Applications. It's signed with Developer ID and notarized by Apple. Requires macOS 26 or later, Apple silicon or Intel.
+
+Hostbar lives in the menu bar (the **H** at the top of the screen); it has no Dock icon. Open it again from Applications to show its window.
 
 ## What it does
 
@@ -88,7 +95,7 @@ It finds the app's address and token by itself. `hostbar help` lists everything.
 
 ## Build and install
 
-Requires macOS 26 and Xcode 26 or newer.
+To build it yourself you need macOS 26 and Xcode 26 or newer.
 
 ```bash
 brew install xcodegen
@@ -98,7 +105,18 @@ xcodebuild -project Hostbar.xcodeproj -scheme Hostbar -configuration Release -de
 cp -R build/Build/Products/Release/Hostbar.app /Applications/
 ```
 
-Or open `Hostbar.xcodeproj` and press Run. Builds are ad-hoc signed by default; to sign with your own team, set it in Xcode under Signing & Capabilities.
+Or open `Hostbar.xcodeproj` and press Run. Builds are ad-hoc signed by default. To sign with your own team without changing `project.yml`, create `project.local.yml` (ignored by git) and generate with `xcodegen generate --spec project.local.yml`:
+
+```yaml
+include: [project.yml]
+targets:
+  Hostbar:
+    settings:
+      configs:
+        Release:
+          DEVELOPMENT_TEAM: YOURTEAMID
+          CODE_SIGN_IDENTITY: Apple Development
+```
 
 On first use macOS asks once for **Local Network** access. Hostbar needs it to reach other devices through proxy routes.
 
